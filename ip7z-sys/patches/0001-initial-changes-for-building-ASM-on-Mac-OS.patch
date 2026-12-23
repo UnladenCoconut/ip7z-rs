@@ -1,0 +1,111 @@
+From 2187f670008c9237ce5445c671604aa2a83289dd Mon Sep 17 00:00:00 2001
+From: UnladenCoconut <benjkollar03@gmail.com>
+Date: Fri, 10 Jul 2026 01:52:33 +0100
+Subject: [PATCH] initial changes for building ASM on Mac OS
+
+---
+ C/7zip_gcc_c.mak                        | 9 +++++++++
+ CPP/7zip/7zip_gcc.mak                   | 9 +++++++++
+ CPP/7zip/Bundles/Format7zF/build.sh     | 1 +
+ CPP/7zip/Bundles/Format7zF/makefile.gcc | 5 +++--
+ CPP/Windows/FileDir.cpp                 | 4 ++--
+ 5 files changed, 24 insertions(+), 4 deletions(-)
+ create mode 100644 CPP/7zip/Bundles/Format7zF/build.sh
+
+diff --git a/C/7zip_gcc_c.mak b/C/7zip_gcc_c.mak
+index 330fb1d..55e4a17 100644
+--- a/C/7zip_gcc_c.mak
++++ b/C/7zip_gcc_c.mak
+@@ -1,6 +1,11 @@
+ 
+ MY_ARCH_2 = $(MY_ARCH)
+ 
++UNAME_S = $(shell uname -s)
++ifeq ($(UNAME_S),Darwin)
++IS_MACOS = 1
++endif
++
+ MY_ASM = jwasm
+ MY_ASM = asmc
+ 
+@@ -129,7 +134,11 @@ endif
+ 
+ 
+ ifdef IS_X64
++ifdef IS_MACOS
++AFLAGS_ABI = -macho64 -DABI_LINUX
++else
+ AFLAGS_ABI = -elf64 -DABI_LINUX
++endif
+ else
+ AFLAGS_ABI = -elf -DABI_LINUX -DABI_CDECL
+ # -DABI_CDECL
+diff --git a/CPP/7zip/7zip_gcc.mak b/CPP/7zip/7zip_gcc.mak
+index c7f92c8..b94cc59 100644
+--- a/CPP/7zip/7zip_gcc.mak
++++ b/CPP/7zip/7zip_gcc.mak
+@@ -5,6 +5,11 @@
+ # USE_ASM=
+ # USE_JWASM=1
+ 
++UNAME_S = $(shell uname -s)
++ifeq ($(UNAME_S),Darwin)
++IS_MACOS = 1
++endif
++
+ MY_ARCH_2 = $(MY_ARCH)
+ 
+ MY_ASM = asmc
+@@ -187,7 +192,11 @@ AFLAGS = -nologo $(AFLAGS_ABI) -Fo$(O)/$(basename $(<F)).o
+ else  # IS_MINGW
+ 
+ ifdef IS_X64
++ifdef IS_MACOS
++AFLAGS_ABI = -macho64 -DABI_LINUX
++else
+ AFLAGS_ABI = -elf64 -DABI_LINUX
++endif
+ else
+ AFLAGS_ABI = -elf -DABI_LINUX -DABI_CDECL
+ # -DABI_CDECL
+diff --git a/CPP/7zip/Bundles/Format7zF/build.sh b/CPP/7zip/Bundles/Format7zF/build.sh
+new file mode 100644
+index 0000000..d42759f
+--- /dev/null
++++ b/CPP/7zip/Bundles/Format7zF/build.sh
+@@ -0,0 +1 @@
++make -f makefile.gcc USE_ASM=1 MY_ASM=uasm IS_X64=1 -j
+diff --git a/CPP/7zip/Bundles/Format7zF/makefile.gcc b/CPP/7zip/Bundles/Format7zF/makefile.gcc
+index dd2e914..4b6be9d 100644
+--- a/CPP/7zip/Bundles/Format7zF/makefile.gcc
++++ b/CPP/7zip/Bundles/Format7zF/makefile.gcc
+@@ -1,8 +1,9 @@
+ PROG = 7z
+ DEF_FILE = ../../Archive/Archive2.def
+ 
+-# IS_X64 = 1
+-# USE_ASM = 1
++IS_X64 = 1
++USE_ASM = 1
++MY_ASM=uasm
+ # ST_MODE = 1
+ 
+ include Arc_gcc.mak
+diff --git a/CPP/Windows/FileDir.cpp b/CPP/Windows/FileDir.cpp
+index ad0d8c9..1d0ec9a 100644
+--- a/CPP/Windows/FileDir.cpp
++++ b/CPP/Windows/FileDir.cpp
+@@ -1141,8 +1141,8 @@ bool GetCurrentDir(FString &path)
+ {
+   path.Empty();
+ 
+-  #define MY_PATH_MAX  PATH_MAX
+-  // #define MY_PATH_MAX  1024
++  //#define MY_PATH_MAX  PATH_MAX
++  #define MY_PATH_MAX  1024
+ 
+   char s[MY_PATH_MAX + 1];
+   char *res = getcwd(s, MY_PATH_MAX);
+-- 
+2.56.1
+
