@@ -1,11 +1,19 @@
-use std::{cell::RefCell, fs::{File, OpenOptions}, io::{Read, Seek, SeekFrom, Write}};
+use crate::win_ffi::{FILETIME, HRESULT, PROPVARIANT};
+use crate::{
+    FFIError,
+    ffi::{PROPID, Z7IGroups},
+    win_ffi::HrResult,
+};
+use std::{
+    cell::RefCell,
+    fs::{File, OpenOptions},
+    io::{Read, Seek, SeekFrom, Write},
+};
 use strum_macros::FromRepr;
 use thiserror::Error;
 use tracing::instrument;
-use crate::{FFIError, ffi::{PROPID,Z7IGroups}, win_ffi::HrResult};
-use crate::win_ffi::{PROPVARIANT, FILETIME, HRESULT};
 
-use windows_core::{interface, IUnknown, implement};
+use windows_core::{IUnknown, implement, interface};
 
 #[repr(C)]
 struct StreamFileProps {
@@ -17,16 +25,16 @@ struct StreamFileProps {
     attributes: u32,
     created_time: FILETIME,
     access_time: FILETIME,
-    modified_time: FILETIME
+    modified_time: FILETIME,
 }
 
 #[allow(non_camel_case_types)]
-#[derive(FromRepr,Clone, Copy)]
+#[derive(FromRepr, Clone, Copy)]
 #[repr(u32)]
 pub enum STREAM_SEEK {
-  SET = 0,
-  CUR = 1,
-  END = 2
+    SET = 0,
+    CUR = 1,
+    END = 2,
 }
 
 impl TryFrom<u32> for STREAM_SEEK {
@@ -45,22 +53,21 @@ impl STREAM_SEEK {
                 } else {
                     Ok(SeekFrom::Start(offset as u64))
                 }
-            },
+            }
             STREAM_SEEK::END => Ok(SeekFrom::End(offset)),
-            STREAM_SEEK::CUR => Ok(SeekFrom::Current(offset))
+            STREAM_SEEK::CUR => Ok(SeekFrom::Current(offset)),
         }
     }
 }
 
-
 #[interface(Z7IGroups::IStream.iface_iid(0x1))]
 pub unsafe trait ISequentialInStream: IUnknown {
-    pub fn Read(&self,data: *mut u8,size: u32, processed_size: *mut u32) -> HRESULT;
+    pub fn Read(&self, data: *mut u8, size: u32, processed_size: *mut u32) -> HRESULT;
 }
 
 #[interface(Z7IGroups::IStream.iface_iid(0x2))]
 pub unsafe trait ISequentialOutStream: IUnknown {
-    pub fn Write(&self, data: *const u8,size: u32, processed_size: *mut u32) -> HRESULT;
+    pub fn Write(&self, data: *const u8, size: u32, processed_size: *mut u32) -> HRESULT;
 }
 
 #[interface(Z7IGroups::IStream.iface_iid(0x3))]
@@ -102,25 +109,26 @@ pub unsafe trait IStreamGetProp: IUnknown {
 
 #[interface(Z7IGroups::IStream.iface_iid(0x10))]
 pub unsafe trait IStreamSetRestriction: IUnknown {
-pub fn SetRestriction(&self, begin: u64, end: u64) -> HRESULT;
+    pub fn SetRestriction(&self, begin: u64, end: u64) -> HRESULT;
 }
 
-
-fn Seek(file: &RefCell<File>,offset: i64, seek_origin: u32, new_position: *mut u64) -> HRESULT {
+fn Seek(file: &RefCell<File>, offset: i64, seek_origin: u32, new_position: *mut u64) -> HRESULT {
     let mut file = file.borrow_mut();
     let seek = match STREAM_SEEK::try_from(seek_origin) {
         Err(e) => return e,
-        Ok(v) => v
+        Ok(v) => v,
     };
     let seek_offset = match seek.with_offset(offset) {
         Err(e) => return e,
-        Ok(v) => v
+        Ok(v) => v,
     };
     match file.seek(seek_offset) {
         Err(_e) => return HRESULT::E_FAIL,
         Ok(v) => {
             if !new_position.is_null() {
-                unsafe { *new_position=v; }
+                unsafe {
+                    new_position.write(v);
+                }
             }
         }
     }
@@ -129,78 +137,78 @@ fn Seek(file: &RefCell<File>,offset: i64, seek_origin: u32, new_position: *mut u
 
 #[implement(IInStream, ISequentialInStream)]
 pub struct FileInStream {
-    file: RefCell<std::fs::File>
+    file: RefCell<std::fs::File>,
 }
 
 impl ISequentialInStream_Impl for FileInStream_Impl {
     //todo only instrument on error as gets called a lot
-    unsafe fn Read(&self,data: *mut u8,size: u32, processed_size: *mut u32) -> HRESULT {
+    unsafe fn Read(&self, data: *mut u8, size: u32, processed_size: *mut u32) -> HRESULT {
         let mut file = self.file.borrow_mut();
-        let buf: &mut [u8] = unsafe { std::slice::from_raw_parts_mut(data,size as usize) };
+        let buf: &mut [u8] = unsafe { std::slice::from_raw_parts_mut(data, size as usize) };
         let r = file.read(buf);
         match r {
             Ok(s) => {
-                unsafe {*processed_size = s as u32};
+                unsafe { processed_size.write(s as u32) };
                 HRESULT::S_OK
             }
-            Err(_) => HRESULT::E_FAIL
+            Err(_) => HRESULT::E_FAIL,
         }
-    } 
+    }
 }
 
 impl IInStream_Impl for FileInStream_Impl {
-    #[instrument(skip(self),name="FileInStream::Seek")]
+    #[instrument(skip(self), name = "FileInStream::Seek")]
     unsafe fn Seek(&self, offset: i64, seek_origin: u32, new_position: *mut u64) -> HRESULT {
-        Seek(&self.file,offset,seek_origin,new_position)
-    } 
+        Seek(&self.file, offset, seek_origin, new_position)
+    }
 }
 
 impl FileInStream {
-    #[instrument(name="FileInStream::new")] //TODO path param as asref
+    #[instrument(name = "FileInStream::new")] //TODO path param as asref
     pub fn new(path: &std::path::Path) -> std::io::Result<Self> {
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .open(path)?;
-        Ok(Self {file: RefCell::new(file)})
+        let file = std::fs::OpenOptions::new().read(true).open(path)?;
+        Ok(Self {
+            file: RefCell::new(file),
+        })
     }
 }
 
-#[implement(IOutStream,ISequentialOutStream)]
+#[implement(IOutStream, ISequentialOutStream)]
 pub struct FileOutStream {
-    file: RefCell<std::fs::File>
+    file: RefCell<std::fs::File>,
 }
 
 impl IOutStream_Impl for FileOutStream_Impl {
-    #[instrument(skip(self),name="FileOutStream::Seek")]
+    #[instrument(skip(self), name = "FileOutStream::Seek")]
     unsafe fn Seek(&self, offset: i64, seek_origin: u32, new_position: *mut u64) -> HRESULT {
-        Seek(&self.file,offset,seek_origin,new_position)
+        Seek(&self.file, offset, seek_origin, new_position)
     }
 
-    #[instrument(skip(self),name="FileOutStream::SetSize")]
+    #[instrument(skip(self), name = "FileOutStream::SetSize")]
     unsafe fn SetSize(&self, new_size: u64) -> HRESULT {
         match self.file.borrow_mut().set_len(new_size) {
             Err(_) => HRESULT::E_FAIL,
-            Ok(()) => HRESULT::S_OK
+            Ok(()) => HRESULT::S_OK,
         }
     }
 }
 
 impl ISequentialOutStream_Impl for FileOutStream_Impl {
-    #[instrument(skip(self),name="FileOutStream::Write")]
-    unsafe fn Write(&self, data: *const u8,size: u32, processed_size: *mut u32) -> HRESULT {
+    #[instrument(skip(self), name = "FileOutStream::Write")]
+    unsafe fn Write(&self, data: *const u8, size: u32, processed_size: *mut u32) -> HRESULT {
         let mut file = self.file.borrow_mut();
-        let buf: &[u8] = unsafe { std::slice::from_raw_parts(data,size as usize) };
+        let buf: &[u8] = unsafe { std::slice::from_raw_parts(data, size as usize) };
         let r = file.write(buf);
         match r {
             Ok(s) => {
                 if !processed_size.is_null() {
-                    unsafe {*processed_size = s as u32};
+                    unsafe { processed_size.write(s as u32) };
                 }
                 HRESULT::S_OK
             }
-            Err(_) => HRESULT::E_FAIL
+            Err(_) => HRESULT::E_FAIL,
         }
-    } 
+    }
 }
 
 impl FileOutStream {
@@ -214,14 +222,16 @@ impl FileOutStream {
             .create(true)
             .truncate(true)
             .open(&path);
-        let file  = match file {
+        let file = match file {
             Ok(f) => f,
             Err(e) => {
-                println!("{:?}",e);
+                println!("{:?}", e);
                 return Err(e);
             }
         };
-        Ok(Self {file: RefCell::new(file)})
+        Ok(Self {
+            file: RefCell::new(file),
+        })
     }
 }
 

@@ -1,6 +1,6 @@
 use crate::{
     ffi::{PROPID, wchar},
-    win_ffi::{BSTR, FILETIME, HRESULT},
+    win_ffi::{BSTR, FILETIME, HRESULT, PropValue},
 };
 use std::{error::Error, mem::ManuallyDrop};
 
@@ -82,6 +82,7 @@ impl Clone for PROPVARIANT {
 
 #[repr(C)]
 pub union PROPVARIANT_union {
+    pub empty: (),
     pub cVal: i8,
     pub bVal: u8,
     pub iVal: i16,
@@ -98,8 +99,8 @@ pub union PROPVARIANT_union {
     pub bstrVal: ManuallyDrop<BSTR>,
     pub ptr: *mut std::ffi::c_void, // for all pointer fields
 
-    //unused
-    //pub(crate) punkVal: ManuallyDrop<IUnknown>
+                                    //unused
+                                    //pub(crate) punkVal: ManuallyDrop<IUnknown>
 }
 
 #[derive(Debug)]
@@ -333,6 +334,65 @@ impl TryFrom<&PROPVARIANT> for FILETIME {
             }
             Ok(value.data.filetime)
         }
+    }
+}
+
+impl TryFrom<&PropValue> for PROPVARIANT {
+    type Error = HRESULT;
+
+    fn try_from(value: &PropValue) -> Result<Self, Self::Error> {
+        Ok(match value {
+            PropValue::Empty => {
+                PROPVARIANT::from(VARTYPE::VT_EMPTY, PROPVARIANT_union { empty: () })
+            }
+            PropValue::I16(v) => PROPVARIANT::from(VARTYPE::VT_I2, PROPVARIANT_union { iVal: *v }),
+            PropValue::I32(v) => PROPVARIANT::from(VARTYPE::VT_I4, PROPVARIANT_union { lVal: *v }),
+            PropValue::String(v) => PROPVARIANT::from(
+                VARTYPE::VT_BSTR,
+                PROPVARIANT_union {
+                    bstrVal: ManuallyDrop::new(BSTR::from_str(v)?),
+                },
+            ),
+            PropValue::Error(v) => {
+                PROPVARIANT::from(VARTYPE::VT_ERROR, PROPVARIANT_union { scode: *v })
+            }
+            PropValue::Bool(v) => PROPVARIANT::from(
+                VARTYPE::VT_BOOL,
+                PROPVARIANT_union {
+                    boolVal: VT_BOOL::from(*v),
+                },
+            ),
+            PropValue::I8(v) => PROPVARIANT::from(VARTYPE::VT_I1, PROPVARIANT_union { cVal: *v }),
+            PropValue::U8(v) => PROPVARIANT::from(VARTYPE::VT_UI1, PROPVARIANT_union { bVal: *v }),
+            PropValue::U16(v) => {
+                PROPVARIANT::from(VARTYPE::VT_UI2, PROPVARIANT_union { uiVal: *v })
+            }
+            PropValue::U32(v) => {
+                PROPVARIANT::from(VARTYPE::VT_UI4, PROPVARIANT_union { ulVal: *v })
+            }
+            PropValue::I64(v) => PROPVARIANT::from(VARTYPE::VT_I8, PROPVARIANT_union { hVal: *v }),
+            PropValue::U64(v) => {
+                PROPVARIANT::from(VARTYPE::VT_UI8, PROPVARIANT_union { uhVal: *v })
+            }
+            PropValue::Int(v) => PROPVARIANT::from(VARTYPE::VT_INT, PROPVARIANT_union { lVal: *v }),
+            PropValue::UInt(v) => {
+                PROPVARIANT::from(VARTYPE::VT_UINT, PROPVARIANT_union { ulVal: *v })
+            }
+            PropValue::FileTime(v) => PROPVARIANT::from(
+                VARTYPE::VT_FILETIME,
+                PROPVARIANT_union {
+                    filetime: FILETIME::from(*v),
+                },
+            ),
+        })
+    }
+}
+
+impl TryFrom<PropValue> for PROPVARIANT {
+    type Error = <PROPVARIANT as TryFrom<&'static PropValue>>::Error;
+
+    fn try_from(val: PropValue) -> Result<Self, Self::Error> {
+        PROPVARIANT::try_from(&val)
     }
 }
 

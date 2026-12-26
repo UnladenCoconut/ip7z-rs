@@ -1,7 +1,7 @@
-use crate::ffi::{PROPID,Z7IGroups};
+use crate::ffi::{PROPID, Z7IGroups};
+use crate::win_ffi::{HRESULT, PROPVARIANT};
 use std::cell::Cell;
 use std::ffi::c_void;
-use crate::win_ffi::{HRESULT, PROPVARIANT};
 use windows_core::{GUID, IUnknown, InterfaceRef, implement, interface};
 
 use crate::IStream::*;
@@ -29,26 +29,23 @@ pub enum CoderPropID {
     kNumThreads,        // VT_UI4
     kEndMarker,         // VT_BOOL
     kLevel,             // VT_UI4
-    kReduceSize,        // VT_UI8 : it's estimated size of largest data stream that will be compressed
-                        //   encoder can use this value to reduce dictionary size and allocate data buffers
-
-    kExpectedDataSize,  // VT_UI8 : for ICompressSetCoderPropertiesOpt :
-                        //   it's estimated size of current data stream
-                        //   real data size can differ from that size
-                        //   encoder can use this value to optimize encoder initialization
-
-    kBlockSize2,        // VT_UI4 or VT_UI8
-    kCheckSize,         // VT_UI4 : size of digest in bytes
-    kFilter,            // VT_BSTR
-    kMemUse,            // VT_UI8
-    kAffinity,          // VT_UI8
-    kBranchOffset,      // VT_UI4
-    kHashBits,          // VT_UI4
-    kNumThreadGroups,   // VT_UI4
-    kThreadGroup,       // VT_UI4
-    kAffinityInGroup,   // VT_UI8
+    kReduceSize, // VT_UI8 : it's estimated size of largest data stream that will be compressed
+    //   encoder can use this value to reduce dictionary size and allocate data buffers
+    kExpectedDataSize, // VT_UI8 : for ICompressSetCoderPropertiesOpt :
+    //   it's estimated size of current data stream
+    //   real data size can differ from that size
+    //   encoder can use this value to optimize encoder initialization
+    kBlockSize2,      // VT_UI4 or VT_UI8
+    kCheckSize,       // VT_UI4 : size of digest in bytes
+    kFilter,          // VT_BSTR
+    kMemUse,          // VT_UI8
+    kAffinity,        // VT_UI8
+    kBranchOffset,    // VT_UI4
+    kHashBits,        // VT_UI4
+    kNumThreadGroups, // VT_UI4
+    kThreadGroup,     // VT_UI4
+    kAffinityInGroup, // VT_UI8
 }
-
 
 //for ICompressCodecsInfo::GetProperty??
 #[allow(non_camel_case_types)]
@@ -65,7 +62,7 @@ pub enum MethodPropID {
     kDecoderIsAssigned,
     kEncoderIsAssigned,
     kDigestSize,
-    kIsFilter
+    kIsFilter,
 }
 
 //pub enum NModuleInterfaceType
@@ -73,8 +70,8 @@ pub enum MethodPropID {
 #[allow(non_camel_case_types)]
 #[repr(u32)]
 pub enum ModulePropID {
-    kInterfaceType,   // VT_UI4
-    kVersion          // VT_UI4
+    kInterfaceType, // VT_UI4
+    kVersion,       // VT_UI4
 }
 
 #[interface(Z7IGroups::ICoder.iface_iid(0x4))]
@@ -84,36 +81,48 @@ pub unsafe trait ICompressProgressInfo: IUnknown {
 
 #[interface(Z7IGroups::ICoder.iface_iid(0x5))]
 pub unsafe trait ICompressCoder: IUnknown {
-    pub fn Code(&self,
+    pub fn Code(
+        &self,
         in_stream: InterfaceRef<ISequentialInStream>,
         out_stream: InterfaceRef<ISequentialOutStream>,
         in_size: *const u64,
         out_size: *const u64,
-        progress: InterfaceRef<ICompressProgressInfo>
+        progress: InterfaceRef<ICompressProgressInfo>,
     ) -> HRESULT;
 }
 
 #[interface(Z7IGroups::ICoder.iface_iid(0x18))]
 pub unsafe trait ICompressCoder2: IUnknown {
-    pub fn Code(&self,
+    pub fn Code(
+        &self,
         in_streams: *const ISequentialInStream,
-        in_sizes: *const*const u64,
+        in_sizes: *const *const u64,
         num_in_streams: u32,
         out_streams: *const ISequentialOutStream,
-        out_sizes: *const*const u64,
-        num_out_streams: u32
+        out_sizes: *const *const u64,
+        num_out_streams: u32,
     ) -> HRESULT;
 }
 
 #[interface(Z7IGroups::ICoder.iface_iid(0x1F))]
 pub unsafe trait ICompressSetCoderPropertiesOpt: IUnknown {
-    pub fn SetCoderPropertiesOpt(&self, prop_ids: *const CoderPropID, props: *const PROPVARIANT, num_props: u32) -> HRESULT;
+    pub fn SetCoderPropertiesOpt(
+        &self,
+        prop_ids: *const CoderPropID,
+        props: *const PROPVARIANT,
+        num_props: u32,
+    ) -> HRESULT;
 }
 
 //difference between this and CoderPropertiesOpt?
 #[interface(Z7IGroups::ICoder.iface_iid(0x20))]
 pub unsafe trait ICompressSetCoderProperties: IUnknown {
-    pub fn SetCoderProperties(&self, prop_ids: *const CoderPropID, props: *const PROPVARIANT, num_props: u32) -> HRESULT;
+    pub fn SetCoderProperties(
+        &self,
+        prop_ids: *const CoderPropID,
+        props: *const PROPVARIANT,
+        num_props: u32,
+    ) -> HRESULT;
 }
 
 //TODO what is the array...
@@ -154,7 +163,12 @@ pub unsafe trait ICompressSetMemLimit: IUnknown {
 
 #[interface(Z7IGroups::ICoder.iface_iid(0x29))]
 pub unsafe trait ICompressReadUnusedFromInBuf: IUnknown {
-    pub fn ReadUnusedFromInBuf(&self, data: *mut u8, size: u32, processed_size: *mut u32) -> HRESULT;
+    pub fn ReadUnusedFromInBuf(
+        &self,
+        data: *mut u8,
+        size: u32,
+        processed_size: *mut u32,
+    ) -> HRESULT;
 }
 
 #[interface(Z7IGroups::ICoder.iface_iid(0x30))]
@@ -192,7 +206,11 @@ pub unsafe trait ICompressInitEncoder: IUnknown {
 
 #[interface(Z7IGroups::ICoder.iface_iid(0x37))]
 pub unsafe trait ICompressSetInStream2: IUnknown {
-    pub fn SetInStream2(&self, stream_index: u32, in_stream: InterfaceRef<ISequentialInStream>) -> HRESULT;
+    pub fn SetInStream2(
+        &self,
+        stream_index: u32,
+        in_stream: InterfaceRef<ISequentialInStream>,
+    ) -> HRESULT;
     pub fn ReleaseInStream2(&self, stream_index: u32) -> HRESULT;
 }
 
@@ -205,14 +223,22 @@ pub unsafe trait ICompressFilter: IUnknown {
 #[interface(Z7IGroups::ICoder.iface_iid(0x60))]
 pub unsafe trait ICompressCodecsInfo: IUnknown {
     pub fn GetNumMethods(&self, num_methods: *mut u32) -> HRESULT;
-    pub fn GetProperty(&self, index: u32, prop_id: MethodPropID, value: *mut PROPVARIANT) -> HRESULT;
-    pub fn CreateDecoder(&self, index: u32, iid: *const GUID, coder: *mut*mut c_void) -> HRESULT;
-    pub fn CreateEncoder(&self, index: u32, iid: *const GUID, coder: *mut*mut c_void) -> HRESULT;
+    pub fn GetProperty(
+        &self,
+        index: u32,
+        prop_id: MethodPropID,
+        value: *mut PROPVARIANT,
+    ) -> HRESULT;
+    pub fn CreateDecoder(&self, index: u32, iid: *const GUID, coder: *mut *mut c_void) -> HRESULT;
+    pub fn CreateEncoder(&self, index: u32, iid: *const GUID, coder: *mut *mut c_void) -> HRESULT;
 }
 
 #[interface(Z7IGroups::ICoder.iface_iid(0x61))]
 pub unsafe trait ISetCompressCodecsInfo: IUnknown {
-    pub fn SetCompressCodecsInfo(&self, compress_codecs_info: InterfaceRef<ICompressCodecsInfo>) -> HRESULT;
+    pub fn SetCompressCodecsInfo(
+        &self,
+        compress_codecs_info: InterfaceRef<ICompressCodecsInfo>,
+    ) -> HRESULT;
 }
 
 #[interface(Z7IGroups::ICoder.iface_iid(0x80))]
@@ -254,18 +280,21 @@ pub unsafe trait IHashers: IUnknown {
 #[derive(Default)]
 pub struct RatioInfo {
     pub in_size: u64,
-    pub out_size: u64
+    pub out_size: u64,
 }
 
 #[implement(ICompressProgressInfo)]
 pub struct CompressProgressInfo {
-    pub ratio_info: Cell<RatioInfo>
+    pub ratio_info: Cell<RatioInfo>,
 }
 
 impl ICompressProgressInfo_Impl for CompressProgressInfo_Impl {
     unsafe fn SetRatioInfo(&self, in_size: *const u64, out_size: *const u64) -> HRESULT {
         unsafe {
-            self.ratio_info.set(RatioInfo { in_size:*in_size, out_size: *out_size });
+            self.ratio_info.set(RatioInfo {
+                in_size: *in_size,
+                out_size: *out_size,
+            });
         }
         HRESULT::S_OK
     }

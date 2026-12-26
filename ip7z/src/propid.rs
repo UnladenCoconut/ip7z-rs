@@ -1,7 +1,9 @@
+use num_enum::TryFromPrimitive;
+
 use crate::win_ffi::VARTYPE;
 
 #[allow(non_camel_case_types)]
-#[derive(Debug,Default,Clone, Copy)]
+#[derive(TryFromPrimitive, Debug, Default, Clone, Copy)]
 #[repr(u32)]
 pub enum Z7PropIDs {
     #[default]
@@ -113,10 +115,10 @@ pub enum Z7PropIDs {
 
     kpid_NUM_DEFINED,
 
-    kpidUserDefined = 0x10000
+    kpidUserDefined = 0x10000,
 }
 
-//TODO 
+//TODO
 impl From<Z7PropIDs> for VARTYPE {
     fn from(value: Z7PropIDs) -> Self {
         match value {
@@ -124,7 +126,7 @@ impl From<Z7PropIDs> for VARTYPE {
             Z7PropIDs::kpidName => VARTYPE::VT_BSTR,
             Z7PropIDs::kpidIsDir => VARTYPE::VT_BOOL,
             //TODO fill the rest out
-            _ => VARTYPE::VT_ERROR //todo RM 
-        } 
+            _ => VARTYPE::VT_ERROR, //todo RM
+        }
     }
 }

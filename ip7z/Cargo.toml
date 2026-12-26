@@ -17,7 +17,6 @@ static = ["ip7z-sys/static"]
 [dependencies]
 bitflags = "2.11.0"
 
-
 windows-core = { path = "../windows-rs/crates/libs/core" }
 windows-interface = { path = "../windows-rs/crates/libs/interface" }
 windows-implement = { path = "../windows-rs/crates/libs/implement" }
@@ -31,3 +30,7 @@ thiserror = "2.0.18"
 filetime = "0.2.27"
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
+walkdir = "3.1.1"
+
+[dev-dependencies]
+tempfile = "3.27.0"

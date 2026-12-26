@@ -24,7 +24,6 @@ pub struct GUID {
     pub data4: [u8; 8],
 }
 
-
 #[cfg(feature = "dynamic")]
 macro_rules! lib_dynamic {
     ($struct_name:ident, $( $(#[$attr:meta])* fn $name:ident ( $($arg:ident : $arg_ty:ty),* ) -> $ret:ty );* $(;)?) => {
@@ -73,7 +72,7 @@ macro_rules! lib_static {
         }
 
         impl $struct_name {
-            $( 
+            $(
                 $(#[$attr])*
                 pub unsafe fn $name(&self, $( $arg: $arg_ty ),* ) -> $ret {
                     unsafe { (self.$name)( $( $arg ),* ) }
@@ -93,7 +92,7 @@ macro_rules! lib_static {
             $(
                 fn $name( $( $arg: $arg_ty ),* ) -> $ret;
             )*
-        } 
+        }
     }
 }
 
@@ -114,49 +113,50 @@ macro_rules! lib {
 //createencoder/decoder: see CodecExports.cpp allow creating coder interfaces from index not clsid
 //TODO probabl mark as deprecated
 
-lib!(
+lib!{
     Z7,
     fn CreateDecoder(index: u32, iid: *const GUID, out_object: *mut *mut c_void) -> HRESULT;
     fn CreateEncoder(index: i32, iid: *const GUID, out_object: *mut *mut c_void) -> HRESULT;
     fn CreateObject(clsid: *const GUID, iid: *const GUID, out_object: *mut *mut c_void) -> HRESULT;
-    
     //ArchiveExports.cpp
     fn GetNumberOfFormats(num_formats: *mut u32) -> HRESULT;
     #[deprecated]
     fn GetHandlerProperty(propid: PROPID, value: *mut PROPVARIANT) -> HRESULT;
     fn GetHandlerProperty2(index: u32, propid: PROPID, value: *mut PROPVARIANT) -> HRESULT;
     fn SetLargePageMode() -> HRESULT;
-
     //CodecExports.cpp
     fn GetNumberOfMethods(num_codecs: *mut u32) -> HRESULT;
     fn GetMethodProperty(codec_index: u32, propid: PROPID, value: *mut PROPVARIANT) -> HRESULT;
-);
-
+}
 
 impl Z7 {
-    #[cfg(all(feature = "dynamic",target_os = "windows"))]
+    #[cfg(all(feature = "dynamic", target_os = "windows"))]
     fn find_7z() -> Result<PathBuf, Box<dyn Error>> {
         use winreg::{RegKey, enums::HKEY_LOCAL_MACHINE};
         let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
         let z7reg = hklm.open_subkey("SOFTWARE\\7-zip").unwrap();
-        let path = PathBuf::from(z7reg.get_value::<String,_>("path")?).join("7z.dll");
+        let path = PathBuf::from(z7reg.get_value::<String, _>("path")?).join("7z.dll");
         if !path.exists() {
-            return Err(format!("7zip is installed but could not find 7z.dll at {}",path.display()).into());
+            return Err(format!(
+                "7zip is installed but could not find 7z.dll at {}",
+                path.display()
+            )
+            .into());
         }
         Ok(path)
     }
 
-    #[cfg(all(feature = "dynamic",any(target_os = "linux", target_os = "macos")))]
-    fn find_7z() -> Result<PathBuf,Box<dyn Error>>{
+    #[cfg(all(feature = "dynamic", any(target_os = "linux", target_os = "macos")))]
+    fn find_7z() -> Result<PathBuf, Box<dyn Error>> {
         #[cfg(target_os = "linux")]
         let candidates = [
-            "/usr/lib/7zip/", //arch: 7zip
+            "/usr/lib/7zip/",     //arch: 7zip
             "/usr/libexec/7zip/", //fedora: 7zip
-            "/usr/lib/p7zip/", //ubuntu/debian: p7zip-full
-            ];
+            "/usr/lib/p7zip/",    //ubuntu/debian: p7zip-full
+        ];
 
         #[cfg(target_os = "linux")]
-        let errmsg ="could not find 7z.so, please install 7zip or p7zip via your package manager e.g.:\n\
+        let errmsg = "could not find 7z.so, please install 7zip or p7zip via your package manager e.g.:\n\
             - sudo apt install p7zip-full\n\
             - sudo dnf install 7zip\n\
             - sudo pacman -S 7zip";
@@ -165,16 +165,15 @@ impl Z7 {
         let candidates = ["/usr/local/lib/"]; //brew install sevenzip
 
         #[cfg(target_os = "macos")]
-        let errmsg  = "could not find 7z.so, please install 7zip:\n\
+        let errmsg = "could not find 7z.so, please install 7zip:\n\
         - brew install sevenzip";
 
-
-        let path = candidates.iter()
+        let path = candidates
+            .iter()
             .map(|p| std::path::Path::new(p).join("7z.so"))
             .find(|p| p.exists())
             .ok_or(errmsg)?;
 
         Ok(PathBuf::from(path))
     }
-
 }

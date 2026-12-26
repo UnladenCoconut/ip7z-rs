@@ -16,7 +16,7 @@ impl Drop for BSTR {
         if !self.0.is_null() {
             unsafe { SysFreeString(self.0) };
             self.0 = std::ptr::null_mut();
-        }else {
+        } else {
             //should only be reached from BSTR::default()
         }
     }
@@ -66,14 +66,17 @@ impl From<&BSTR> for String {
 
 impl BSTR {
     fn real_ptr(&self) -> *const wchar {
-        unsafe { self.0.byte_offset(- (size_of::<u32>() as isize)) }
+        unsafe { self.0.byte_offset(-(size_of::<u32>() as isize)) }
     }
     //will not impl real_ptr_mut as always need to realloc the pointer to change the size
 
     /// bytes: number of bytes in the data string not including the null terminator (i.e. length from SysLenString())
     #[cfg(not(windows))]
     fn layout(bytes: u32) -> HrResult<Layout> {
-        match Layout::from_size_align(bytes as usize + size_of::<wchar>() + size_of::<u32>(), size_of::<wchar>()) {
+        match Layout::from_size_align(
+            bytes as usize + size_of::<wchar>() + size_of::<u32>(),
+            size_of::<wchar>(),
+        ) {
             Ok(l) => Ok(l),
             Err(_) => Err(HRESULT::E_OUTOFMEMORY),
         }
@@ -91,7 +94,6 @@ impl BSTR {
         }
         Ok(Self(ptr))
     }
-
 
     /// number of wchars in the BSTR, not including the null terminator.
     #[must_use]
@@ -132,7 +134,7 @@ impl BSTR {
     }
 
     #[must_use]
-    pub fn as_slice<'a>(&'a self) -> &'a[wchar] {
+    pub fn as_slice<'a>(&'a self) -> &'a [wchar] {
         unsafe {
             let len = self.len();
             if len == 0 {
@@ -213,6 +215,6 @@ fn bstr_round_trip() {
     drop(bstr);
 
     let empty = BSTR::default();
-    assert!(empty.len()==0);
+    assert!(empty.len() == 0);
     drop(empty);
 }

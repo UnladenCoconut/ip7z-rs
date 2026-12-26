@@ -2,7 +2,7 @@ use std::fmt::{self, Debug};
 
 use crate::win_ffi::PROPVARIANTConversionError;
 
-pub type HrResult<T> = Result<T,HRESULT>;
+pub type HrResult<T> = Result<T, HRESULT>;
 
 /// 7-zip uses the following subset of HRESULT error codes.
 #[allow(non_camel_case_types)]
@@ -33,19 +33,19 @@ macro_rules! derive_codes {
     }
 }
 
-derive_codes!(HRESULT,
-    S_OK                        = 0x0,
-    S_FALSE                     = 0x1,
-    E_NOTIMPL                   = 0x80004001,
-    E_NOINTERFACE               = 0x80004002,
-    E_ABORT                     = 0x80004004,
-    E_FAIL                      = 0x80004005,
-    STG_E_INVALIDFUNCTION       = 0x80030001,
-    CLASS_E_CLASSNOTAVAILABLE   = 0x80040111,
-    E_OUTOFMEMORY               = 0x8007000E,
-    E_INVALIDARG                = 0x80070057,
-    E_TYPE_MISMATCH             = 0x80028CA0,
-
+derive_codes!(
+    HRESULT,
+    S_OK = 0x0,
+    S_FALSE = 0x1,
+    E_NOTIMPL = 0x80004001,
+    E_NOINTERFACE = 0x80004002,
+    E_ABORT = 0x80004004,
+    E_FAIL = 0x80004005,
+    STG_E_INVALIDFUNCTION = 0x80030001,
+    CLASS_E_CLASSNOTAVAILABLE = 0x80040111,
+    E_OUTOFMEMORY = 0x8007000E,
+    E_INVALIDARG = 0x80070057,
+    E_TYPE_MISMATCH = 0x80028CA0,
 );
 
 impl Debug for HRESULT {
@@ -56,11 +56,11 @@ impl Debug for HRESULT {
 
 impl HRESULT {
     pub const fn from_i32(value: i32) -> HRESULT {
-            Self(value)
+        Self(value)
     }
 
     pub const fn from_u32(value: u32) -> HRESULT {
-            Self::from_i32(value as i32)
+        Self::from_i32(value as i32)
     }
 }
 
@@ -79,27 +79,22 @@ impl From<i32> for HRESULT {
 impl std::error::Error for HRESULT {}
 
 impl HRESULT {
-
     pub fn code(self) -> i32 {
         i32::from(self)
     }
 
     pub fn succeeded(self) -> bool {
-        self.0 >=0
+        self.0 >= 0
     }
 
     pub fn failed(self) -> bool {
         self.0 < 0
     }
 
-    pub fn ok(self) -> HrResult<()>{
+    pub fn ok(self) -> HrResult<()> {
         match self.succeeded() {
-            true => {
-                HrResult::Ok(())
-            }
-            false => {
-                HrResult::Err(self)
-            }
+            true => HrResult::Ok(()),
+            false => HrResult::Err(self),
         }
     }
 }

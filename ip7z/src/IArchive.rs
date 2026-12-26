@@ -1,20 +1,22 @@
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::ffi::{PROPID, Z7IGroups, wchar};
 use crate::propid::Z7PropIDs;
-use crate::win_ffi::{
-    BSTR, HRESULT, HrResult, PROPVARIANT, VARTYPE,
-};
+use crate::win_ffi::{BSTR, FILETIME, HRESULT, HrResult, PROPVARIANT, PropValue, VARTYPE};
 
 use crate::IStream::*;
 use crate::{FFIError, FFIResult, IProgress::*, try_hr};
 use bitflags::bitflags;
+use filetime::FileTime;
+use ip7z_sys::Z7;
 use num_enum::TryFromPrimitive;
 
-use tracing::{instrument,trace,error};
-use windows_core::{ComObject, ComObjectInner, IUnknown, Interface, InterfaceRef, implement, interface};
-
+use tracing::{error, instrument, trace};
+use walkdir::WalkDir;
+use windows_core::{
+    ComObject, ComObjectInner, IUnknown, Interface, InterfaceRef, implement, interface,
+};
 
 #[interface(Z7IGroups::IArchive.iface_iid(0x10))]
 pub unsafe trait IArchiveOpenCallback: IUnknown {
@@ -24,7 +26,12 @@ pub unsafe trait IArchiveOpenCallback: IUnknown {
 
 #[interface(Z7IGroups::IArchive.iface_iid(0x20))]
 pub unsafe trait IArchiveExtractCallback: IProgress {
-    pub fn GetStream(&self, index: u32, out_stream: *mut ISequentialOutStream, ask_extract_mode: i32) -> HRESULT;
+    pub fn GetStream(
+        &self,
+        index: u32,
+        out_stream: *mut ISequentialOutStream,
+        ask_extract_mode: i32,
+    ) -> HRESULT;
     pub fn PrepareOperation(&self, ask_extract_mode: i32) -> HRESULT;
     pub fn SetOperationResult(&self, op_res: i32) -> HRESULT;
 }
@@ -36,7 +43,7 @@ pub unsafe trait IArchiveExtractCallbackMessage: IUnknown {
 
 #[interface(Z7IGroups::IArchive.iface_iid(0x30))]
 pub unsafe trait IArchiveOpenVolumeCallback: IUnknown {
-    pub fn GetProperty(&self,prop_id: PROPID, value: *mut PROPVARIANT) -> HRESULT;
+    pub fn GetProperty(&self, prop_id: PROPID, value: *mut PROPVARIANT) -> HRESULT;
     pub fn GetStream(&self, name: *const wchar, stream: *mut IInStream) -> HRESULT;
 }
 
@@ -52,16 +59,39 @@ pub unsafe trait IArchiveOpenSetSubArchiveName: IUnknown {
 
 #[interface(Z7IGroups::IArchive.iface_iid(0x60))]
 pub unsafe trait IInArchive: IUnknown {
-    fn _Open(&self, stream: InterfaceRef<IInStream>, max_check_start_pos: *const u64, open_callback: InterfaceRef<IArchiveOpenCallback>) -> HRESULT;
+    fn _Open(
+        &self,
+        stream: InterfaceRef<IInStream>,
+        max_check_start_pos: *const u64,
+        open_callback: InterfaceRef<IArchiveOpenCallback>,
+    ) -> HRESULT;
     fn _Close(&self) -> HRESULT;
     pub fn GetNumberOfItems(&self, num_items: *mut u32) -> HRESULT;
     pub fn GetProperty(&self, index: u32, propid: Z7PropIDs, value: *mut PROPVARIANT) -> HRESULT;
-    pub fn Extract(&self, indicies: *const u32, num_items: u32, test_mode: AskMode, extract_callback: InterfaceRef<IArchiveExtractCallback>) -> HRESULT;
+    pub fn Extract(
+        &self,
+        indicies: *const u32,
+        num_items: u32,
+        test_mode: AskMode,
+        extract_callback: InterfaceRef<IArchiveExtractCallback>,
+    ) -> HRESULT;
     pub fn GetArchiveProperty(&self, prop_id: PROPID, value: *mut PROPVARIANT) -> HRESULT;
     pub fn GetNumberOfProperties(&self, num_props: *mut u32) -> HRESULT;
-    pub fn GetPropertyInfo(&self, index: u32, name: *mut BSTR, prop_id: *mut PROPID, var_type: *mut VARTYPE) -> HRESULT;
+    pub fn GetPropertyInfo(
+        &self,
+        index: u32,
+        name: *mut BSTR,
+        prop_id: *mut PROPID,
+        var_type: *mut VARTYPE,
+    ) -> HRESULT;
     pub fn GetNumberOfArchiveProperties(&self, num_props: *mut u32) -> HRESULT;
-    pub fn GetArchivePropertyInfo(&self, index: u32, name: *mut BSTR, prop_id: *mut PROPID, var_type: *mut VARTYPE) -> HRESULT;
+    pub fn GetArchivePropertyInfo(
+        &self,
+        index: u32,
+        name: *mut BSTR,
+        prop_id: *mut PROPID,
+        var_type: *mut VARTYPE,
+    ) -> HRESULT;
 }
 
 // #[interface(Z7IGroups::IArchive.iface_guid(0x70))]
@@ -75,8 +105,14 @@ pub unsafe trait IArchiveOpenSeq: IUnknown {
 //is this deprecated for v2?
 #[interface(Z7IGroups::IArchive.iface_iid(0x80))]
 pub unsafe trait IArchiveUpdateCallback: IProgress {
-    pub fn GetUpdateItemInfo(&self,index: u32, new_data: *mut i32, new_props: *mut i32, index_in_archive: *mut u32) -> HRESULT;
-    pub fn GetProperty(&self, index: u32, prop_id: PROPID,value: *mut PROPVARIANT) -> HRESULT;
+    pub fn GetUpdateItemInfo(
+        &self,
+        index: u32,
+        new_data: *mut i32,
+        new_props: *mut i32,
+        index_in_archive: *mut u32,
+    ) -> HRESULT;
+    pub fn GetProperty(&self, index: u32, prop_id: PROPID, value: *mut PROPVARIANT) -> HRESULT;
     pub fn GetStream(&self, index: u32, in_stream: *mut ISequentialInStream) -> HRESULT;
     pub fn SetOperationResult(&self, op_res: i32) -> HRESULT;
 }
@@ -89,8 +125,18 @@ pub unsafe trait IArchiveUpdateCallback2: IProgress {
 
 #[interface(Z7IGroups::IArchive.iface_iid(0x83))]
 pub unsafe trait IArchiveUpdateCallbackFile: IArchiveUpdateCallback {
-    pub fn GetStream2(&self, index: u32, in_stream: *mut ISequentialInStream, notify_op: UpdateNotifyOp) -> HRESULT;
-    pub fn ReportOperation(&self, index_type: u32, index: u32, notify_op: UpdateNotifyOp) -> HRESULT;
+    pub fn GetStream2(
+        &self,
+        index: u32,
+        in_stream: *mut ISequentialInStream,
+        notify_op: UpdateNotifyOp,
+    ) -> HRESULT;
+    pub fn ReportOperation(
+        &self,
+        index_type: u32,
+        index: u32,
+        notify_op: UpdateNotifyOp,
+    ) -> HRESULT;
 }
 
 #[interface(Z7IGroups::IArchive.iface_iid(0x84))]
@@ -100,13 +146,23 @@ pub unsafe trait IArchiveGetDiskProperty: IUnknown {
 
 #[interface(Z7IGroups::IArchive.iface_iid(0xA0))]
 pub unsafe trait IOutArchive: IUnknown {
-    pub fn UpdateItems(&self, out_stream: InterfaceRef<ISequentialOutStream>, num_items: u32, update_callback: InterfaceRef<IArchiveUpdateCallback>) -> HRESULT;
+    pub fn UpdateItems(
+        &self,
+        out_stream: InterfaceRef<ISequentialOutStream>,
+        num_items: u32,
+        update_callback: InterfaceRef<IArchiveUpdateCallback>,
+    ) -> HRESULT;
     pub fn GetFileTimeType(&self, time_type: *mut FileTimeType) -> HRESULT;
 }
 
 #[interface(Z7IGroups::IArchive.iface_iid(0x03))]
 pub unsafe trait ISetProperties: IUnknown {
-    pub fn SetProperties(&self, names: *const*const wchar, values: *const PROPVARIANT, num_props: u32) -> HRESULT;
+    pub fn SetProperties(
+        &self,
+        names: *const *const wchar,
+        values: *const PROPVARIANT,
+        num_props: u32,
+    ) -> HRESULT;
 }
 
 #[interface(Z7IGroups::IArchive.iface_iid(0x04))]
@@ -121,17 +177,17 @@ pub unsafe trait IArchiveAllowTail: IUnknown {
 
 #[interface(Z7IGroups::IArchive.iface_iid(0x09))]
 pub unsafe trait IArchiveRequestMemoryUseCallback: IUnknown {
-    pub fn RequestMemoryUse(&self,
+    pub fn RequestMemoryUse(
+        &self,
         flags: u32,
         index_type: u32,
         index: u32,
         path: *const wchar,
         required_size: u64,
         allowed_size: *mut u64,
-        answer_flags: *mut u32
+        answer_flags: *mut u32,
     ) -> HRESULT;
 }
-
 
 //TODO:
 //cant use bitflags struct as not AbiTransferable
@@ -280,10 +336,202 @@ pub struct OpenStatus {
     total_files: u64,
 }
 
+//partially mirror implementation //7zip/CPP/7zip/UI/Client7z/Client7z.cpp for now
+//TODO: reuse existing files from an opened archive and update
+//TODO: i think we can query IOutArchive on opened IInArchive, i.e. use case for index_in_archive.
+//then impl seperate IArchiveUpdateCallback for resuing an existing archive
+#[implement(IArchiveUpdateCallback)]
+pub struct ArchiveUpdateCallback {
+    //root folder on disk to add files from
+    pub root: PathBuf,
+    //relative file paths to add to archive
+    pub items: Vec<PathBuf>,
+    pub progress: ComObject<Progress>,
+}
+
+impl ArchiveUpdateCallback {
+    //TODO from single file?
+    pub fn from_folder(path: impl AsRef<Path>) -> std::io::Result<Self> {
+        let path = path.as_ref();
+        if !path.is_dir() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotADirectory,
+                "provided path is not a directory",
+            ));
+        };
+
+        let mut items = Vec::<PathBuf>::new();
+        for entry in WalkDir::new(path).min_depth(1) {
+            //skip root folder
+            let entry = entry?;
+            let rel = entry.path().strip_prefix(path).unwrap();
+            items.push(rel.to_path_buf());
+        }
+
+        Ok(Self {
+            root: path.to_path_buf(),
+            progress: Progress::new(items.len() as u64).into_object(),
+            items: items,
+        })
+    }
+}
+
+impl IProgress_Impl for ArchiveUpdateCallback_Impl {
+    unsafe fn SetCompleted(&self, complete_value: *const u64) -> HRESULT {
+        unsafe { self.progress.SetCompleted(complete_value) }
+    }
+
+    unsafe fn SetTotal(&self, total: u64) -> HRESULT {
+        unsafe { self.progress.SetTotal(total) }
+    }
+}
+
+impl IArchiveUpdateCallback_Impl for ArchiveUpdateCallback_Impl {
+    unsafe fn GetUpdateItemInfo(
+        &self,
+        _index: u32,
+        new_data: *mut i32,
+        new_props: *mut i32,
+        index_in_archive: *mut u32,
+    ) -> HRESULT {
+        unsafe {
+            if !new_data.is_null() {
+                new_data.write(1);
+            }
+            if !new_props.is_null() {
+                new_props.write(1);
+            }
+            if !index_in_archive.is_null() {
+                index_in_archive.write(u32::MAX); //i.e. -1
+            }
+        }
+
+        HRESULT::S_OK
+    }
+
+    unsafe fn GetProperty(&self, index: u32, prop_id: PROPID, value: *mut PROPVARIANT) -> HRESULT {
+        //possible properties:
+        //search for CArchiveUpdateCallback::GetProperty
+
+        //7zip/CPP/7zip/UI/Client7z/Client7z.cpp:680, will mirror this implementation here
+        /*
+        kpidIsAnti
+        kpidPath
+        kpidIsDir
+        kpidSize
+        kpidCTime
+        kpidATime
+        kpidMTime
+        kpidAttrib (win attrib)
+        kpidPosixAttrib
+         */
+
+        //larger subset (for more niche archives, TODO):
+        //from 7zip/CPP/7zip/UI/Common/UpdateCallback.cpp:354
+        /*
+        kpidSymlink
+        kpidHardLink
+        kpidIsDir
+        kpidPath
+        kpidIsAltStream
+        kpidSize
+        kpidIsAnti
+        kpidComment
+        kpidShortName
+        kpidCTime
+        kpidATime
+        kpidMTime
+        kpidAttrib
+        kpidPosixAttrib
+        kpidDeviceMajor
+        kpidDeviceMinor
+        kpidUserId
+        kpidGroupId
+        kpidUser
+        kpidGroup
+
+         */
+
+        //TODO we could be lazy and get  try_hr to map any error to E_FAIL?
+
+        //TODO: rewrite this such that kpidProps types are coded somewhere
+
+        let prop_id =
+            try_hr!(Z7PropIDs::try_from_primitive(prop_id).map_err(|_| HRESULT::E_INVALIDARG));
+
+        let item_pb = try_hr!(self.items.get(index as usize).ok_or(HRESULT::E_INVALIDARG));
+        let disk_pb = self.root.as_path().join(item_pb);
+        let disk_p = disk_pb.as_path();
+        let item_metadata = try_hr!(std::fs::metadata(disk_p).map_err(|_| HRESULT::E_FAIL));
+
+        unsafe {
+            let pv = match prop_id {
+                //anti item explanation:
+                //https://sourceforge.net/p/sevenzip/discussion/45798/thread/0dbcc588/
+                Z7PropIDs::kpidIsAnti => PropValue::Bool(false),
+                Z7PropIDs::kpidPath => {
+                    let item_ps =
+                        try_hr!(item_pb.clone().into_string().map_err(|_| HRESULT::E_FAIL));
+                    PropValue::String(item_ps)
+                }
+                Z7PropIDs::kpidIsDir => PropValue::Bool(disk_p.is_dir()),
+                Z7PropIDs::kpidSize => PropValue::U64(item_metadata.len()),
+                Z7PropIDs::kpidCTime => {
+                    let ctime = try_hr!(
+                        FileTime::from_creation_time(&item_metadata).ok_or(HRESULT::E_FAIL)
+                    ); //TODO return VT_EMPTY
+                    PropValue::FileTime(ctime.into())
+                }
+                Z7PropIDs::kpidATime => {
+                    let atime = FileTime::from_last_access_time(&item_metadata);
+                    PropValue::FileTime(atime.into())
+                }
+                Z7PropIDs::kpidMTime => {
+                    let mtime = FileTime::from_last_modification_time(&item_metadata);
+                    PropValue::FileTime(mtime.into())
+                }
+                Z7PropIDs::kpidAttrib => {
+                    //TODO implement by hand converting posix->windows attribs or vice versa
+                    PropValue::Empty
+                }
+                Z7PropIDs::kpidPosixAttrib => PropValue::Empty,
+
+                _ => {
+                    PropValue::Empty //TODO
+                }
+            };
+            let pv: PROPVARIANT = try_hr!(pv.try_into());
+            value.write(pv);
+        }
+
+        HRESULT::S_OK
+    }
+
+    unsafe fn GetStream(&self, index: u32, in_stream: *mut ISequentialInStream) -> HRESULT {
+        let item_pb = try_hr!(self.items.get(index as usize).ok_or(HRESULT::E_FAIL));
+        let file_pb = self.root.as_path().join(item_pb);
+        let ifstream =
+            try_hr!(FileInStream::new(&file_pb).map_err(|_| { HRESULT::E_FAIL })).into_object();
+        unsafe {
+            if !in_stream.is_null() {
+                in_stream.write(ifstream.into_interface::<ISequentialInStream>());
+                HRESULT::S_OK
+            } else {
+                HRESULT::E_INVALIDARG
+            }
+        }
+    }
+
+    unsafe fn SetOperationResult(&self, op_res: i32) -> HRESULT {
+        HRESULT::S_OK
+    }
+}
+
 //TODO impl new for ArchiveOpenCallback
 #[implement(IArchiveOpenCallback)]
-pub struct ArchiveOpenCallback { //TODO: can also optionally implement ICryptoGetTextPassword
-    pub status: Cell<OpenStatus>
+pub struct ArchiveOpenCallback {
+    //TODO: can also optionally implement ICryptoGetTextPassword
+    pub status: Cell<OpenStatus>,
 }
 
 impl IArchiveOpenCallback_Impl for ArchiveOpenCallback_Impl {
@@ -320,7 +568,7 @@ impl IArchiveOpenCallback_Impl for ArchiveOpenCallback_Impl {
     }
 }
 
-#[implement(IArchiveExtractCallback,IProgress)]
+#[implement(IArchiveExtractCallback, IProgress)]
 pub struct ArchiveExtractCallback {
     pub in_archive: IInArchiveOpen,
     pub progress: ComObject<Progress>,
@@ -336,49 +584,70 @@ impl IProgress_Impl for ArchiveExtractCallback_Impl {
     }
 
     unsafe fn SetCompleted(&self, complete_value: *const u64) -> HRESULT {
-        unsafe { self.progress.SetCompleted(complete_value) } 
-    }  
+        unsafe { self.progress.SetCompleted(complete_value) }
+    }
 }
 
 impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
-    #[instrument(skip(self),name = "ArchiveExtractCallback::GetStream")]
-    unsafe fn GetStream(&self, index: u32, out_stream: *mut ISequentialOutStream, ask_extract_mode: i32) -> HRESULT {
+    #[instrument(skip(self), name = "ArchiveExtractCallback::GetStream")]
+    unsafe fn GetStream(
+        &self,
+        index: u32,
+        out_stream: *mut ISequentialOutStream,
+        ask_extract_mode: i32,
+    ) -> HRESULT {
         let ask_extract_mode: AskMode = match AskMode::try_from_primitive(ask_extract_mode) {
             Err(_) => {
                 error!("AskMode::try_from_primitive failed");
                 return HRESULT::E_INVALIDARG;
             }
-            Ok(v) => v
+            Ok(v) => v,
         };
 
-        tracing::trace!("ask mode: {:?}",ask_extract_mode);
+        tracing::trace!("ask mode: {:?}", ask_extract_mode);
         //file should always be closed via setoperationresult; TODO assert tests if needs multithreading.
         assert!(self.current_stream.borrow().is_none());
 
         match ask_extract_mode {
             AskMode::Extract => {
-
                 //TODO we are going to clean up how we call GetProperty to reduce boilerplate
 
                 let mut pv = PROPVARIANT::default();
-                unsafe { try_hr!(self.in_archive.GetProperty(index, Z7PropIDs::kpidPath,&mut pv as *mut _).ok()); }
+                unsafe {
+                    try_hr!(
+                        self.in_archive
+                            .GetProperty(index, Z7PropIDs::kpidPath, &mut pv as *mut _)
+                            .ok()
+                    );
+                }
                 let dest = try_hr!(String::try_from(&pv));
                 let dest = self.dest_dir.join(&dest);
-                trace!("path: {}",&dest.display());
+                trace!("path: {}", &dest.display());
 
-                unsafe { try_hr!(self.in_archive.GetProperty(index, Z7PropIDs::kpidIsDir, &mut pv as *mut _).ok()); }
+                unsafe {
+                    try_hr!(
+                        self.in_archive
+                            .GetProperty(index, Z7PropIDs::kpidIsDir, &mut pv as *mut _)
+                            .ok()
+                    );
+                }
                 let is_dir = try_hr!(bool::try_from(&pv));
-                trace!("is dir: {}",is_dir);
+                trace!("is dir: {}", is_dir);
 
                 if is_dir {
                     try_hr!(std::fs::create_dir_all(&dest));
                     //TODO com defines interfaces as nonnullable vtables so we have to cast to void pointer which isnt ideal
-                    unsafe { std::ptr::write(out_stream as *mut *mut (), std::ptr::null_mut()); }
-                }else {
-                    let stream = try_hr!(FileOutStream::new(dest).map_err(|_| HRESULT::E_FAIL)).into_object();
+                    unsafe {
+                        std::ptr::write(out_stream as *mut *mut (), std::ptr::null_mut());
+                    }
+                } else {
+                    let stream = try_hr!(FileOutStream::new(dest).map_err(|_| HRESULT::E_FAIL))
+                        .into_object();
                     let iface: ISequentialOutStream = stream.to_interface();
                     self.current_stream.replace(Some(stream));
-                    unsafe { std::ptr::write(out_stream, iface); }
+                    unsafe {
+                        std::ptr::write(out_stream, iface);
+                    }
                 }
 
                 trace!("return ok");
@@ -408,11 +677,11 @@ impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
                 */
             AskMode::Skip => {
                 self.current_stream.replace(None);
-                unsafe { *out_stream = std::mem::transmute(std::ptr::null_mut::<()>()) }
+                unsafe { out_stream.write(std::mem::transmute(std::ptr::null_mut::<()>())) }
             }
             AskMode::Test => {
                 self.current_stream.replace(None);
-                unsafe { *out_stream = std::mem::transmute(std::ptr::null_mut::<()>()) }
+                unsafe { out_stream.write(std::mem::transmute(std::ptr::null_mut::<()>())) }
             }
             AskMode::ReadExternal => {
                 trace!("not impl");
@@ -431,27 +700,23 @@ impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
         HRESULT::S_OK
     }
 
-    #[instrument(skip(self),name="ArchiveExtractCallback::SetOperationResult")]
+    #[instrument(skip(self), name = "ArchiveExtractCallback::SetOperationResult")]
     unsafe fn SetOperationResult(&self, op_res: i32) -> HRESULT {
-        trace!("op res: {}",op_res);
+        trace!("op res: {}", op_res);
         let op_res = match OperationResult::try_from_primitive(op_res) {
-            Err(_) => {
-                return HRESULT::E_INVALIDARG
-            },
+            Err(_) => return HRESULT::E_INVALIDARG,
             Ok(v) => v,
         };
 
         //TODO how do we report this back to the user to handle errors
         match op_res {
-            _ => {
-                
-            }
+            _ => {}
         }
 
         self.current_stream.replace(None);
         HRESULT::S_OK
     }
-} 
+}
 
 //////////////// rust wrapper code ////////////////
 
@@ -461,7 +726,6 @@ pub struct InArchiveItem {
 }
 
 impl InArchiveItem {
-
     pub fn new(in_archive: &IInArchive, index: u32) -> Result<Self, FFIError> {
         Ok(Self {
             in_archive: in_archive.clone(),
@@ -518,15 +782,23 @@ impl IInArchive {
         InArchiveItem::new(self, index)
     }
 
-    pub fn Open(self, stream: InterfaceRef<IInStream>, max_check_start_pos: *const u64, open_callback: InterfaceRef<IArchiveOpenCallback>)  -> HrResult<IInArchiveOpen> {
-        unsafe { self._Open(stream, max_check_start_pos, open_callback).ok()? };
+    pub fn Open(
+        self,
+        stream: InterfaceRef<IInStream>,
+        max_check_start_pos: *const u64,
+        open_callback: InterfaceRef<IArchiveOpenCallback>,
+    ) -> HrResult<IInArchiveOpen> {
+        unsafe {
+            self._Open(stream, max_check_start_pos, open_callback)
+                .ok()?
+        };
         Ok(IInArchiveOpen(self))
     }
 }
 
 ///////////////////////////////////////////////////
 
-//dont derive clone, need to construct a new underlying IInArchive and that is opened in 7zip 
+//dont derive clone, need to construct a new underlying IInArchive and that is opened in 7zip
 #[repr(transparent)]
 pub struct IInArchiveOpen(IInArchive);
 
@@ -534,56 +806,79 @@ impl IntoIterator for &IInArchiveOpen {
     type Item = FFIResult<InArchiveItem>;
     type IntoIter = InArchiveItemIter;
 
-    fn into_iter(self) -> Self::IntoIter  {
+    fn into_iter(self) -> Self::IntoIter {
         self.0.into_iter()
     }
 }
 
-
 impl Drop for IInArchiveOpen {
     fn drop(&mut self) {
         trace!("IInArchive::drop");
-        unsafe { self.0._Close(); }
+        unsafe {
+            self.0._Close();
+        }
     }
 }
 
-
 //forward all IInArchive functions except for open and close
 impl IInArchiveOpen {
-
     pub fn inner(&self) -> &IInArchive {
         &self.0
     }
 
-    pub fn GetNumberOfItems(&self, num_items: *mut u32) -> HRESULT { 
-        unsafe { self.0.GetNumberOfItems(num_items) } 
+    pub fn GetNumberOfItems(&self, num_items: *mut u32) -> HRESULT {
+        unsafe { self.0.GetNumberOfItems(num_items) }
     }
 
-    pub fn GetProperty(&self, index: u32, propid: Z7PropIDs, value: *mut PROPVARIANT) -> HRESULT { 
-        unsafe { self.0.GetProperty(index, propid, value) } 
+    pub fn GetProperty(&self, index: u32, propid: Z7PropIDs, value: *mut PROPVARIANT) -> HRESULT {
+        unsafe { self.0.GetProperty(index, propid, value) }
     }
 
-    pub fn Extract(&self, indicies: *const u32, num_items: u32, test_mode: AskMode, extract_callback: InterfaceRef<IArchiveExtractCallback>) -> HRESULT { 
-        unsafe { self.0.Extract(indicies, num_items, test_mode, extract_callback) } 
+    pub fn Extract(
+        &self,
+        indicies: *const u32,
+        num_items: u32,
+        test_mode: AskMode,
+        extract_callback: InterfaceRef<IArchiveExtractCallback>,
+    ) -> HRESULT {
+        unsafe {
+            self.0
+                .Extract(indicies, num_items, test_mode, extract_callback)
+        }
     }
 
-    pub fn GetArchiveProperty(&self, prop_id: PROPID, value: *mut PROPVARIANT) -> HRESULT { 
-        unsafe { self.0.GetArchiveProperty(prop_id, value) } 
+    pub fn GetArchiveProperty(&self, prop_id: PROPID, value: *mut PROPVARIANT) -> HRESULT {
+        unsafe { self.0.GetArchiveProperty(prop_id, value) }
     }
 
-    pub fn GetNumberOfProperties(&self, num_props: *mut u32) -> HRESULT { 
-        unsafe { self.0.GetNumberOfProperties(num_props) } 
+    pub fn GetNumberOfProperties(&self, num_props: *mut u32) -> HRESULT {
+        unsafe { self.0.GetNumberOfProperties(num_props) }
     }
 
-    pub fn GetPropertyInfo(&self, index: u32, name: *mut BSTR, prop_id: *mut PROPID, var_type: *mut VARTYPE) -> HRESULT { 
-        unsafe { self.0.GetPropertyInfo(index, name, prop_id, var_type) } 
+    pub fn GetPropertyInfo(
+        &self,
+        index: u32,
+        name: *mut BSTR,
+        prop_id: *mut PROPID,
+        var_type: *mut VARTYPE,
+    ) -> HRESULT {
+        unsafe { self.0.GetPropertyInfo(index, name, prop_id, var_type) }
     }
 
-    pub fn GetNumberOfArchiveProperties(&self, num_props: *mut u32) -> HRESULT { 
-        unsafe { self.0.GetNumberOfArchiveProperties(num_props) } 
+    pub fn GetNumberOfArchiveProperties(&self, num_props: *mut u32) -> HRESULT {
+        unsafe { self.0.GetNumberOfArchiveProperties(num_props) }
     }
 
-    pub fn GetArchivePropertyInfo(&self, index: u32, name: *mut BSTR, prop_id: *mut PROPID, var_type: *mut VARTYPE) -> HRESULT { 
-        unsafe { self.0.GetArchivePropertyInfo(index, name, prop_id, var_type) } 
+    pub fn GetArchivePropertyInfo(
+        &self,
+        index: u32,
+        name: *mut BSTR,
+        prop_id: *mut PROPID,
+        var_type: *mut VARTYPE,
+    ) -> HRESULT {
+        unsafe {
+            self.0
+                .GetArchivePropertyInfo(index, name, prop_id, var_type)
+        }
     }
 }

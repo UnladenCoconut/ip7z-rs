@@ -1,14 +1,13 @@
 #![doc = include_str!("../../README.md")]
-
 #![allow(non_snake_case)]
 
-pub mod ffi;
-pub mod IStream;
-pub mod ICoder;
-pub mod IProgress;
 pub mod IArchive;
-pub mod IPassword;
+pub mod ICoder;
 pub mod IFolder;
+pub mod IPassword;
+pub mod IProgress;
+pub mod IStream;
+pub mod ffi;
 pub mod propid;
 
 pub mod win_ffi;
@@ -21,13 +20,13 @@ mod tests;
 use thiserror::Error;
 
 use crate::win_ffi::{HRESULT, PROPVARIANTConversionError};
-#[derive(Error,Debug)]
+#[derive(Error, Debug)]
 pub enum FFIError {
     #[error(transparent)]
     HResultError(#[from] HRESULT),
     #[error(transparent)]
-    PropVariantConversionError(#[from] PROPVARIANTConversionError)
-} 
+    PropVariantConversionError(#[from] PROPVARIANTConversionError),
+}
 
 impl From<FFIError> for HRESULT {
     fn from(e: FFIError) -> Self {
@@ -38,4 +37,4 @@ impl From<FFIError> for HRESULT {
     }
 }
 
-pub type FFIResult<T> = Result<T,FFIError>;
+pub type FFIResult<T> = Result<T, FFIError>;

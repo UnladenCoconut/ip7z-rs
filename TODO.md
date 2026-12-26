@@ -1,3 +1,11 @@
+### handling panics across FFI boundary
+a panic occuring over the FFI boundary is UB. use std::panic (catch_unwind & AssertUnwindSafe) to convert to HRESULT errors where neccesary?
+or actually the process will just abort? so its fine? or need to specify panic = 'abort'?
+
+### misc
+
+does 7zip's FILETIME use 1601 epoch on linux or not?
+
 be careful of impl functions that use out pointers, use std::ptr::write to assign to them, otherwise will try to call drop on uninitialised memory, maybe we should use MaybeUninit here?
 
 7zip ffi interface pointers dont take ownership and call release. use windows_core::Interface_Ref for this (which is transparent over e c_void pointer to the underlying vtable) to avoid memory leaks.
