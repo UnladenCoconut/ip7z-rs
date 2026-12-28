@@ -41,11 +41,13 @@ fn compare_dirs(a: impl AsRef<Path>, b: impl AsRef<Path>) -> Result<(), Box<dyn 
     };
 
     let a_listing = WalkDir::new(&a)
+        .min_depth(1)
         .sort_by_file_name()
         .into_iter()
         .map(|de| listing_lambda(a.as_ref(), de))
         .collect::<Result<BTreeMap<PathBuf, DirEntry>, _>>()?;
     let b_listing = WalkDir::new(&b)
+        .min_depth(1)
         .sort_by_file_name()
         .into_iter()
         .map(|de| listing_lambda(b.as_ref(), de))
@@ -79,15 +81,15 @@ fn compare_dirs(a: impl AsRef<Path>, b: impl AsRef<Path>) -> Result<(), Box<dyn 
         assert_eq!(
             FileAttributes::posix_mode(&ma),
             FileAttributes::posix_mode(&mb),
-            "posix mode differs: {}",
-            ai.0.display()
+            "posix mode differs: {} <=> {}",
+            ai.1.path().display(),bi.1.path().display()
         );
 
         assert_eq!(
             FileAttributes::windows_attrib(&ma),
             FileAttributes::windows_attrib(&mb),
-            "windows attributes differ: {}",
-            ai.0.display()
+            "windows attributes differs: {} <=> {}",
+            ai.0.display(),bi.1.path().display()
         );
     }
 
@@ -110,7 +112,7 @@ fn check_codecs() -> Result<(), Box<dyn Error>> {
 
         for i in 0..num {
             let mut id = PROPVARIANT::default();
-            z7.GetMethodProperty(i, MethodPropID::kID, &mut id);
+            z7.GetMethodProperty(i, MethodPropID::kID, &mut id).ok()?;
             let id = u64::try_from(&id)?;
             let id = Codecs::try_from(id)
                 .map_err(|e| format!("Unknown codec: {}", e))
@@ -118,7 +120,7 @@ fn check_codecs() -> Result<(), Box<dyn Error>> {
 
             if id.supports_encoder() {
                 let mut has_encoder = PROPVARIANT::default();
-                z7.GetMethodProperty(i, MethodPropID::kEncoderIsAssigned, &mut has_encoder);
+                z7.GetMethodProperty(i, MethodPropID::kEncoderIsAssigned, &mut has_encoder).ok()?;
                 let has_encoder = bool::try_from(&has_encoder).unwrap();
                 if !has_encoder {
                     missing_encoders.push(id);
@@ -128,7 +130,7 @@ fn check_codecs() -> Result<(), Box<dyn Error>> {
             }
 
             let mut has_decoder = PROPVARIANT::default();
-            z7.GetMethodProperty(i, MethodPropID::kDecoderIsAssigned, &mut has_decoder);
+            z7.GetMethodProperty(i, MethodPropID::kDecoderIsAssigned, &mut has_decoder).ok()?;
             let has_decoder = bool::try_from(&has_decoder).unwrap();
             if !has_decoder {
                 missing_decoders.push(id);
@@ -205,7 +207,7 @@ fn create_archive(format: Z7Formats) -> Result<TempDir, Box<dyn Error>> {
             update_cbk
                 .into_object()
                 .as_interface::<IArchiveUpdateCallback>(),
-        );
+        ).ok()?;
     }
 
     Ok(tmp_dir)
@@ -230,7 +232,7 @@ fn extract_archive(format: Z7Formats) -> Result<(), Box<dyn Error>> {
         let in_fstream = FileInStream::new(&fname).unwrap().into_object();
 
         let mut nprop: u32 = u32::MAX;
-        in_archive.GetNumberOfProperties(&mut nprop);
+        in_archive.GetNumberOfProperties(&mut nprop).ok()?;
         for i in 0..nprop {
             let mut name = BSTR::default();
             let mut prop_id = PROPID::default();
@@ -255,12 +257,6 @@ fn extract_archive(format: Z7Formats) -> Result<(), Box<dyn Error>> {
         let mut nitems: u32 = 0;
         open_archive.GetNumberOfItems(&mut nitems).ok()?;
         assert!(nitems > 0);
-
-        //TODO IArchive:new called a lot
-        open_archive.into_iter().for_each(|i| {
-            let _i = i.unwrap();
-            //println!("{}",i.path.display());
-        });
 
         println!("extract...");
 

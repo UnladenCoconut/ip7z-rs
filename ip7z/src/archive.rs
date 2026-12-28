@@ -622,6 +622,11 @@ impl ArchiveExtractCallback {
 
         }
 
+        //see ip7z-sys/7zip/CPP/7zip/Archive/Tar/TarHandler.cpp:561
+        //prefer kpidAttrib over kpidPosixAttrib
+        //we need to manually set attribs for intermediate folders created
+        //TODO
+
         Ok(Self {
             dest_dir: dest_dir.as_ref().to_path_buf(),
             current_stream: Mutex::new(None),
@@ -782,21 +787,6 @@ pub struct InArchiveItemIter {
     pub archive: IInArchive,
 }
 
-impl IntoIterator for &IInArchive {
-    type Item = FFIResult<InArchiveItem>;
-    type IntoIter = InArchiveItemIter;
-
-    fn into_iter(self) -> Self::IntoIter {
-        let mut count = 0;
-        unsafe { self.GetNumberOfItems(&mut count) };
-        InArchiveItemIter {
-            index: 0,
-            count,
-            archive: self.clone(),
-        }
-    }
-}
-
 impl Iterator for InArchiveItemIter {
     type Item = FFIResult<InArchiveItem>;
 
@@ -804,13 +794,9 @@ impl Iterator for InArchiveItemIter {
         if self.index >= self.count {
             return None;
         }
-        match self.archive.get_item(self.index) {
-            Ok(item) => {
-                self.index += 1;
-                Some(Ok(item))
-            }
-            Err(e) => Some(Err(e)),
-        }
+        let index = self.index;
+        self.index += 1;
+        Some(self.archive.get_item(index))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -844,20 +830,23 @@ impl IInArchive {
 #[repr(transparent)]
 pub struct IInArchiveOpen(IInArchive);
 
-impl IntoIterator for &IInArchiveOpen {
-    type Item = FFIResult<InArchiveItem>;
-    type IntoIter = InArchiveItemIter;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.into_iter()
+impl IInArchiveOpen {
+    pub fn items(&self) -> HrResult<InArchiveItemIter> {
+        let mut count = 0;
+        unsafe { self.0.GetNumberOfItems(&mut count) }.ok()?;
+        Ok(InArchiveItemIter {
+            index: 0,
+            count,
+            archive: self.0.clone(),
+        })
     }
 }
 
 impl Drop for IInArchiveOpen {
     fn drop(&mut self) {
-        trace!("IInArchive::drop");
-        unsafe {
-            self.0._Close();
+        trace!("IInArchiveOpen::drop");
+        if let Err(e) = unsafe { self.0._Close() }.ok() {
+            error!("IInArchive::Close failed: {e}");
         }
     }
 }

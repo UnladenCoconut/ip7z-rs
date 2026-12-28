@@ -6,6 +6,7 @@ pub type HrResult<T> = Result<T, HRESULT>;
 
 /// 7-zip uses the following subset of HRESULT error codes.
 #[allow(non_camel_case_types)]
+#[must_use = "HRESULT may be an error"]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(transparent)]
 pub struct HRESULT(i32);

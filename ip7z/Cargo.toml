@@ -33,3 +33,7 @@ windows-implement = "0.101.0"
 tracing-subscriber = "0.3.24"
 tempfile = "3.27.0"
 walkdir = "3.1.1"
+
+#force HRESULT to be used
+[lints.rust]
+unused_must_use = "deny"

@@ -5,6 +5,9 @@ see ip7z-sys/7zip/CPP/7zip/UI/Client7z/Client7z.cpp
 a panic occuring over the FFI boundary is UB. use std::panic (catch_unwind & AssertUnwindSafe) to convert to HRESULT errors where neccesary?
 or actually the process will just abort? so its fine? or need to specify panic = 'abort'?
 
+### issues
+file permissions not set (fail test) only if extracting on ntfs, (otherwise same default permissions for files and obscurely miss, test needs improving)
+
 ### misc
 
 does 7zip's FILETIME use 1601 epoch on linux or not?
@@ -16,7 +19,6 @@ be careful of impl functions that use out pointers, use std::ptr::write to assig
 Z7PropId's - map each property to a type and have a generalised get
 
 be able to mark interfaces or functions deprecated  
-do our class impls of interfaces need to be thread safe? 
 support for p7zip - extra codecs? or has p7zip been deprecated 
 
 check PROPVARIANT drop (PropVariantClear)
