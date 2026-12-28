@@ -198,7 +198,7 @@ unsafe fn SysFreeString(psz: *mut wchar) {
 //Note: link lib name must be lowercase to work on cross x86_64-pc-windows-gnu builds
 #[cfg(windows)]
 #[link(name = "oleaut32", kind = "dylib")]
-unsafe extern "C" {
+unsafe extern "system" {
     fn SysAllocStringLen(psz: *const wchar, len: u32) -> *mut wchar;
     fn SysFreeString(psz: *const wchar);
 }

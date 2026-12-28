@@ -638,8 +638,6 @@ dependencies = [
 [[package]]
 name = "windows-core"
 version = "0.101.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27abecb0bac0f1602c4e0d0c885aca58e9a2a25d852135b96e4d0f9daf989aac"
 dependencies = [
  "windows-implement",
  "windows-interface",

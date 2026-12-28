@@ -482,11 +482,11 @@ impl IArchiveUpdateCallback_Impl for ArchiveUpdateCallback_Impl {
                     PropValue::FileTime(ctime.into())
                 }
                 Z7PropIDs::kpidATime => {
-                    let atime = FileTime::from_last_access_time(&item_metadata);
+                    let atime = try_hr!(item_metadata.accessed());
                     PropValue::FileTime(atime.into())
                 }
                 Z7PropIDs::kpidMTime => {
-                    let mtime = FileTime::from_last_modification_time(&item_metadata);
+                    let mtime = try_hr!(item_metadata.modified());
                     PropValue::FileTime(mtime.into())
                 }
                 Z7PropIDs::kpidAttrib => {

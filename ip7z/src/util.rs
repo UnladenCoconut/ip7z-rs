@@ -4,10 +4,8 @@
 pub(crate) mod FileAttributes {
     use bitflags::bitflags;
     use std::fs::Metadata;
-    #[cfg(unix)]
     use std::io;
-    
-    #[cfg(unix)]
+
     use std::time::SystemTime;
 
     bitflags! {
@@ -103,7 +101,7 @@ pub(crate) mod FileAttributes {
     //see ip7z-sys/7zip/CPP/Windows/FileFind.cpp, CFileInfoBase::CTime assignments
     #[cfg(windows)]
     pub(crate) fn z7_ctime(metadata: &Metadata) -> io::Result<SystemTime> {
-        m.created()
+        metadata.created()
     }
 
     #[cfg(unix)]

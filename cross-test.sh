@@ -10,7 +10,9 @@ targets=(\
 
   #mingw
   "i686-pc-windows-gnu" \
-  "x86_64-pc-windows-gnu" \
+  
+  #this fucking crashed and ate up all the ram compiling 
+  "x86_64-pc-windows-gnu" \ 
   
   #x86_64-unknown-freebsd
 )

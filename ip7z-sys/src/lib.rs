@@ -30,7 +30,7 @@ macro_rules! lib_dynamic {
 
         pub struct $struct_name {
             _lib: libloading::Library,
-            $( pub $name: unsafe extern "C" fn($($arg_ty),*) -> $ret, )*
+            $( pub $name: unsafe extern "system" fn($($arg_ty),*) -> $ret, )*
         }
 
         impl $struct_name {
@@ -68,7 +68,7 @@ macro_rules! lib_dynamic {
 macro_rules! lib_static {
     ($struct_name:ident, $( $(#[$attr:meta])* fn $name:ident ( $($arg:ident : $arg_ty:ty),* ) -> $ret:ty );* $(;)?) => {
         pub struct $struct_name {
-            $(pub $name: unsafe extern "C" fn( $( $arg: $arg_ty ),* ) -> $ret, )*
+            $(pub $name: unsafe extern "system" fn( $( $arg: $arg_ty ),* ) -> $ret, )*
         }
 
         impl $struct_name {
@@ -88,7 +88,7 @@ macro_rules! lib_static {
             }
         }
 
-        unsafe extern "C" {
+        unsafe extern "system" {
             $(
                 fn $name( $( $arg: $arg_ty ),* ) -> $ret;
             )*

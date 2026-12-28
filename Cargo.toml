@@ -5,4 +5,4 @@ exclude = ["vendor/windows-interface"]
 
 [patch.crates-io]
 windows-interface = { path = "vendor/windows-interface" }
-
+windows-core = { path = "vendor/windows-core" }
