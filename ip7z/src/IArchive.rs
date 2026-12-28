@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use crate::ffi::{PROPID, Z7IGroups, wchar};
 use crate::propid::Z7PropIDs;
 use crate::win_ffi::{BSTR, HRESULT, HrResult, PROPVARIANT, PropValue, VARTYPE};
-use crate::util::FileAttributes;
+use crate::util::FileAttributes::{self, z7_ctime};
 
 use crate::IStream::*;
 use crate::{FFIError, FFIResult, IProgress::*, try_hr};
@@ -476,10 +476,9 @@ impl IArchiveUpdateCallback_Impl for ArchiveUpdateCallback_Impl {
                 }
                 Z7PropIDs::kpidIsDir => PropValue::Bool(disk_p.is_dir()),
                 Z7PropIDs::kpidSize => PropValue::U64(item_metadata.len()),
+
                 Z7PropIDs::kpidCTime => {
-                    let ctime = try_hr!(
-                        FileTime::from_creation_time(&item_metadata).ok_or(HRESULT::E_FAIL)
-                    ); //TODO return VT_EMPTY
+                    let ctime = try_hr!(z7_ctime(&item_metadata).map_err(|_| HRESULT::E_FAIL)); //TODO return VT_EMPTY
                     PropValue::FileTime(ctime.into())
                 }
                 Z7PropIDs::kpidATime => {
@@ -490,9 +489,13 @@ impl IArchiveUpdateCallback_Impl for ArchiveUpdateCallback_Impl {
                     let mtime = FileTime::from_last_modification_time(&item_metadata);
                     PropValue::FileTime(mtime.into())
                 }
-                Z7PropIDs::kpidAttrib => PropValue::U32(FileAttributes::windows_attrib(&item_metadata)),
-                
-                Z7PropIDs::kpidPosixAttrib => PropValue::U32(FileAttributes::posix_mode(&item_metadata)),
+                Z7PropIDs::kpidAttrib => {
+                    PropValue::U32(FileAttributes::windows_attrib(&item_metadata))
+                }
+
+                Z7PropIDs::kpidPosixAttrib => {
+                    PropValue::U32(FileAttributes::posix_mode(&item_metadata))
+                }
 
                 _ => {
                     PropValue::Empty //TODO

@@ -1,9 +1,10 @@
 use std::{
-    cell::{Cell, RefCell}, error::Error, path::{Path, PathBuf}, sync::Mutex,
+    collections::BTreeMap, error::Error, iter::Zip, path::{Path, PathBuf}, sync::{LazyLock, Mutex},
 };
 
 use strum::IntoEnumIterator;
 use tempfile::{TempDir, tempdir};
+use walkdir::{DirEntry, WalkDir};
 use windows_core::ComObjectInner;
 
 use crate::{
@@ -11,16 +12,13 @@ use crate::{
         ArchiveExtractCallback, ArchiveOpenCallback, ArchiveUpdateCallback, AskMode,
         IArchiveExtractCallback, IArchiveOpenCallback, IArchiveUpdateCallback, IInArchive,
         IOutArchive, OpenStatus,
-    },
-    ICoder::MethodPropID,
-    IProgress::Progress,
-    IStream::{FileInStream, FileOutStream, IInStream, ISequentialOutStream},
-    codecs::Codecs,
-    ffi::{PROPID, Z7, Z7Formats},
-    win_ffi::{BSTR, HRESULT, PROPVARIANT, VARTYPE},
+    }, ICoder::MethodPropID, IProgress::Progress, IStream::{FileInStream, FileOutStream, IInStream, ISequentialOutStream}, codecs::Codecs, ffi::{PROPID, Z7, Z7Formats}, util::FileAttributes, win_ffi::{BSTR, HRESULT, PROPVARIANT, VARTYPE},
 };
 
 static TRACING_INIT: std::sync::Once = std::sync::Once::new();
+static ADD_DIR: LazyLock<PathBuf> =
+    LazyLock::new(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+
 fn tracing_init() {
     TRACING_INIT.call_once(|| {
         tracing_subscriber::fmt()
@@ -31,6 +29,69 @@ fn tracing_init() {
             .with_line_number(true)
             .init();
     });
+}
+
+fn compare_dirs(a: impl AsRef<Path>, b: impl AsRef<Path>) -> Result<(), Box<dyn Error>> {
+    let listing_lambda = |root: &Path,
+                          de: Result<DirEntry, walkdir::Error>|
+     -> Result<(PathBuf, DirEntry), Box<dyn Error>> {
+        let de = de?;
+        let x = de.path().strip_prefix(root)?.to_path_buf();
+        Ok((x, de))
+    };
+
+    let a_listing = WalkDir::new(&a)
+        .sort_by_file_name()
+        .into_iter()
+        .map(|de| listing_lambda(a.as_ref(), de))
+        .collect::<Result<BTreeMap<PathBuf, DirEntry>, _>>()?;
+    let b_listing = WalkDir::new(&b)
+        .sort_by_file_name()
+        .into_iter()
+        .map(|de| listing_lambda(b.as_ref(), de))
+        .collect::<Result<BTreeMap<PathBuf, DirEntry>, _>>()?;
+
+    let only_a: Vec<_> = a_listing
+        .keys()
+        .filter(|p| !b_listing.contains_key(*p))
+        .collect();
+    let only_b: Vec<_> = b_listing
+        .keys()
+        .filter(|p| !a_listing.contains_key(*p))
+        .collect();
+
+    if only_a.len() != 0 || only_b.len() != 0 {
+        eprintln!(
+            "files in src({}) only:\n{only_a:#?}\n\
+            files in target({}) only:\n{only_b:#?}",
+            a.as_ref().display(),
+            b.as_ref().display()
+        );
+        return Err("file entries not consistent".into());
+    }
+
+    //walk dirs/files and check binary contents and attributes match
+    for (ai,bi) in std::iter::zip(a_listing, b_listing) {
+        assert!(ai.0 == bi.0);
+        let ma = std::fs::symlink_metadata(ai.1.path())?;
+        let mb = std::fs::symlink_metadata(bi.1.path())?;
+
+        assert_eq!(
+            FileAttributes::posix_mode(&ma),
+            FileAttributes::posix_mode(&mb),
+            "posix mode differs: {}",
+            ai.0.display()
+        );
+
+        assert_eq!(
+            FileAttributes::windows_attrib(&ma),
+            FileAttributes::windows_attrib(&mb),
+            "windows attributes differ: {}",
+            ai.0.display()
+        );
+    }
+
+    Ok(())
 }
 
 #[test]
@@ -106,17 +167,18 @@ const SRC_ARCHIVE: &'static str = "test-archive.7z";
 fn archive_formats_round_trip() -> Result<(), Box<dyn Error>> {
     tracing_init();
     for format in Z7Formats::iter().filter(|x| 
-        //now just need to figure which are encoder only and which are decoder only... TODO
-        //great, only actaully does round trip on zip,bzip2, 7z,xz,wim,tar and gzip
-        matches!(x, Z7Formats::Zip |
-            Z7Formats::BZip2 |
-            Z7Formats::Z7 |
-            Z7Formats::Xz | 
-            Z7Formats::Wim |
-            Z7Formats::Tar |
-            Z7Formats::GZip))
+        matches!(x, Z7Formats::Zip | Z7Formats::Z7 | Z7Formats::Wim))
+
+        //TODO: these formats are for encrypting single file/data stream only 
+        //Z7Formats::BZip2 |
+        //Z7Formats::Xz | 
+        //Z7Formats::Tar |
+        //Z7Formats::GZip
+
+        //TODO: build a list of which formats are encoder/decoder only and provide i/o files for test cases
+
     {
-        tracing::error!("format: {}", format);
+        tracing::info!("format: {}", format);
         extract_archive(format)?;
     }
     Ok(())
@@ -127,12 +189,11 @@ fn create_archive(format: Z7Formats) -> Result<TempDir, Box<dyn Error>> {
 
     let tmp_dir = tempdir()?;
 
-    let add_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    println!("adding {} to archive", add_dir.display());
+    println!("adding {} to archive", ADD_DIR.display());
 
     let out_stream = FileOutStream::new(tmp_dir.path().join(SRC_ARCHIVE))?.into_object();
     let out_istream = out_stream.as_interface::<ISequentialOutStream>();
-    let update_cbk = ArchiveUpdateCallback::from_folder(add_dir)?;
+    let update_cbk = ArchiveUpdateCallback::from_folder(ADD_DIR.as_path())?;
     let items = update_cbk.items.len();
 
     let out_archive = z7.CreateInterface::<IOutArchive>(format.handler_clsid())?;
@@ -154,7 +215,8 @@ fn extract_archive(format: Z7Formats) -> Result<(), Box<dyn Error>> {
     tracing_init();
     let z7 = Z7::new()?;
 
-    let extract_tmp_dir = create_archive(format)?;
+    let archive_tmp_dir = create_archive(format)?;
+    let extract_tmp_dir = tempdir()?;
 
     unsafe {
         let in_archive = z7.CreateInterface::<IInArchive>(format.handler_clsid())?;
@@ -164,7 +226,7 @@ fn extract_archive(format: Z7Formats) -> Result<(), Box<dyn Error>> {
         //TODO GetArchiveProperty instead?
         //in_archive.GetProperty(0, HandlerPropID::kClassID, &mut value).ok()?;
 
-        let fname = PathBuf::from(extract_tmp_dir.path().join(SRC_ARCHIVE));
+        let fname = PathBuf::from(archive_tmp_dir.path().join(SRC_ARCHIVE));
         let in_fstream = FileInStream::new(&fname).unwrap().into_object();
 
         let mut nprop: u32 = u32::MAX;
@@ -205,7 +267,7 @@ fn extract_archive(format: Z7Formats) -> Result<(), Box<dyn Error>> {
         //extract all
         let to_extract: Vec<u32> = (0..nitems).collect();
         let progress = Progress::default().into_object();
-        let ca_extract_callback = ArchiveExtractCallback::new(&open_archive,PathBuf::from("./tmp"))?.into_object();
+        let ca_extract_callback = ArchiveExtractCallback::new(&open_archive,extract_tmp_dir.path())?.into_object();
         let extract_callback = ca_extract_callback.as_interface::<IArchiveExtractCallback>(); //TODO converting option -> HRESULT
         //we get STG_E_INVALIDFUNCTION...
         open_archive.Extract(
@@ -216,5 +278,7 @@ fn extract_archive(format: Z7Formats) -> Result<(), Box<dyn Error>> {
             )
             .ok()?; //TODO Error: HRESULT(-2147467259) not 0x8...
     }
+
+    compare_dirs(ADD_DIR.as_path(), extract_tmp_dir.path())?;
     Ok(())
 }

@@ -10,8 +10,8 @@ pub mod IStream;
 pub(crate) mod ffi;
 pub mod propid;
 
-pub(crate) mod win_ffi;
 pub(crate) mod util;
+pub(crate) mod win_ffi;
 
 pub mod codecs;
 
