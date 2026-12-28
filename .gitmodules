@@ -1,6 +1,3 @@
 [submodule "ip7z-sys/7zip"]
 	path = ip7z-sys/7zip
 	url = git@github.com:ip7z/7zip.git
-[submodule "windows-rs"]
-	path = windows-rs
-	url = git@github.com:Benkol003/windows-rs.git

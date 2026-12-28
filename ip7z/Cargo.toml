@@ -16,10 +16,6 @@ static = ["ip7z-sys/static"]
 
 [dependencies]
 bitflags = "2.11.0"
-
-windows-core = { path = "../windows-rs/crates/libs/core" }
-windows-interface = { path = "../windows-rs/crates/libs/interface" }
-windows-implement = { path = "../windows-rs/crates/libs/implement" }
 num_enum = "0.7.5"
 strum = "0.28.0"
 strum_macros = "0.28.0"
@@ -30,6 +26,10 @@ filetime = "0.2.27"
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
 walkdir = "3.1.1"
+windows-core = "0.101.0"
+windows-interface = "0.101.0"
+windows-implement = "0.101.0"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+walkdir = "3.1.1"

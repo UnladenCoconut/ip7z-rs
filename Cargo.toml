@@ -1,5 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["ip7z", "ip7z-sys"]
-exclude = ["windows-rs"]
+exclude = ["vendor/windows-interface"]
+
+[patch.crates-io]
+windows-interface = { path = "vendor/windows-interface" }
 
