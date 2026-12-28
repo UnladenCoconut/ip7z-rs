@@ -1,5 +1,5 @@
 use crate::{ffi::Z7IGroups, win_ffi::HRESULT};
-use std::cell::Cell;
+use std::{cell::Cell, sync::Mutex};
 
 use windows_core::{IUnknown, implement, interface};
 
@@ -18,13 +18,13 @@ pub unsafe trait IProgress: IUnknown {
 #[derive(Default)]
 #[implement(IProgress)]
 pub struct Progress {
-    status: Cell<ProgressStatus>,
+    status: Mutex<ProgressStatus>,
 }
 
 impl Progress {
     pub fn new(total: u64) -> Self {
         Self {
-            status: Cell::new(ProgressStatus {
+            status: Mutex::new(ProgressStatus {
                 completed: 0,
                 total: total,
             }),
@@ -34,18 +34,16 @@ impl Progress {
 
 impl IProgress_Impl for Progress_Impl {
     unsafe fn SetTotal(&self, total: u64) -> HRESULT {
-        let mut s = self.status.get();
+        let mut s = self.status.lock().unwrap();
         s.total = total;
-        self.status.set(s);
         HRESULT::S_OK
     }
 
     unsafe fn SetCompleted(&self, complete_value: *const u64) -> HRESULT {
-        let mut s = self.status.get();
+        let mut s = self.status.lock().unwrap();
         unsafe {
             s.completed = complete_value.read();
         }
-        self.status.set(s);
         HRESULT::S_OK
     }
 }

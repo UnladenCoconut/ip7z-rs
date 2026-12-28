@@ -1,7 +1,5 @@
 use std::{
-    cell::{Cell, RefCell},
-    error::Error,
-    path::{Path, PathBuf},
+    cell::{Cell, RefCell}, error::Error, path::{Path, PathBuf}, sync::Mutex,
 };
 
 use strum::IntoEnumIterator;
@@ -181,7 +179,7 @@ fn extract_archive(format: Z7Formats) -> Result<(), Box<dyn Error>> {
         }
 
         let open_cbk = ArchiveOpenCallback {
-            status: Cell::new(OpenStatus::default()),
+            status: Mutex::new(OpenStatus::default()),
         }
         .into_object();
         let max_check_start_pos = 0;
@@ -207,19 +205,10 @@ fn extract_archive(format: Z7Formats) -> Result<(), Box<dyn Error>> {
         //extract all
         let to_extract: Vec<u32> = (0..nitems).collect();
         let progress = Progress::default().into_object();
-        let ca_extract_callback = ArchiveExtractCallback {
-            in_archive: open_archive,
-            progress: progress,
-            current_stream: RefCell::new(None),
-            dest_dir: PathBuf::from("./tmp"),
-            empty_file_alias: String::from("NO_NAME"),
-        }
-        .into_object();
+        let ca_extract_callback = ArchiveExtractCallback::new(&open_archive,PathBuf::from("./tmp"))?.into_object();
         let extract_callback = ca_extract_callback.as_interface::<IArchiveExtractCallback>(); //TODO converting option -> HRESULT
         //we get STG_E_INVALIDFUNCTION...
-        ca_extract_callback
-            .in_archive
-            .Extract(
+        open_archive.Extract(
                 to_extract.as_ptr(),
                 to_extract.len() as u32,
                 AskMode::Extract,

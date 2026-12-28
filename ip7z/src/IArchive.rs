@@ -1,22 +1,21 @@
-use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use crate::ffi::{PROPID, Z7IGroups, wchar};
 use crate::propid::Z7PropIDs;
-use crate::win_ffi::{BSTR, FILETIME, HRESULT, HrResult, PROPVARIANT, PropValue, VARTYPE};
+use crate::win_ffi::{BSTR, HRESULT, HrResult, PROPVARIANT, PropValue, VARTYPE};
 use crate::util::FileAttributes;
 
 use crate::IStream::*;
 use crate::{FFIError, FFIResult, IProgress::*, try_hr};
 use bitflags::bitflags;
 use filetime::FileTime;
-use ip7z_sys::Z7;
 use num_enum::TryFromPrimitive;
 
 use tracing::{error, instrument, trace};
 use walkdir::WalkDir;
 use windows_core::{
-    ComObject, ComObjectInner, IUnknown, Interface, InterfaceRef, implement, interface,
+    ComObject, ComObjectInner, IUnknown, InterfaceRef, implement, interface,
 };
 
 #[interface(Z7IGroups::IArchive.iface_iid(0x10))]
@@ -347,7 +346,7 @@ pub struct ArchiveUpdateCallback {
     pub root: PathBuf,
     //relative file paths to add to archive
     pub items: Vec<PathBuf>,
-    pub progress: ComObject<Progress>,
+    pub progress: Mutex<ComObject<Progress>>,
 }
 
 impl ArchiveUpdateCallback {
@@ -371,7 +370,7 @@ impl ArchiveUpdateCallback {
 
         Ok(Self {
             root: path.to_path_buf(),
-            progress: Progress::new(items.len() as u64).into_object(),
+            progress: Mutex::new(Progress::new(items.len() as u64).into_object()),
             items: items,
         })
     }
@@ -379,11 +378,11 @@ impl ArchiveUpdateCallback {
 
 impl IProgress_Impl for ArchiveUpdateCallback_Impl {
     unsafe fn SetCompleted(&self, complete_value: *const u64) -> HRESULT {
-        unsafe { self.progress.SetCompleted(complete_value) }
+        unsafe { self.progress.lock().unwrap().SetCompleted(complete_value) }
     }
 
     unsafe fn SetTotal(&self, total: u64) -> HRESULT {
-        unsafe { self.progress.SetTotal(total) }
+        unsafe { self.progress.lock().unwrap().SetTotal(total) }
     }
 }
 
@@ -530,7 +529,7 @@ impl IArchiveUpdateCallback_Impl for ArchiveUpdateCallback_Impl {
 #[implement(IArchiveOpenCallback)]
 pub struct ArchiveOpenCallback {
     //TODO: can also optionally implement ICryptoGetTextPassword
-    pub status: Cell<OpenStatus>,
+    pub status: Mutex<OpenStatus>,
 }
 
 impl IArchiveOpenCallback_Impl for ArchiveOpenCallback_Impl {
@@ -538,14 +537,13 @@ impl IArchiveOpenCallback_Impl for ArchiveOpenCallback_Impl {
     unsafe fn SetTotal(&self, files: *const u64, bytes: *const u64) -> HRESULT {
         println!("IArchiveOpenCallback::SetTotal");
         unsafe {
-            let mut status = self.status.get();
+            let mut status = self.status.lock().unwrap();
             if !bytes.is_null() {
                 status.total_bytes = *bytes;
             }
             if !files.is_null() {
                 status.total_files = *files;
             }
-            self.status.set(status);
             HRESULT::S_OK
         }
     }
@@ -554,14 +552,13 @@ impl IArchiveOpenCallback_Impl for ArchiveOpenCallback_Impl {
     unsafe fn SetCompleted(&self, files: *const u64, bytes: *const u64) -> HRESULT {
         println!("IArchiveOpenCallback::SetCompleted");
         unsafe {
-            let mut status = self.status.get();
+            let mut status = self.status.lock().unwrap();
             if !bytes.is_null() {
                 status.completed_bytes = *bytes;
             }
             if !files.is_null() {
                 status.completed_files = *files;
             }
-            self.status.set(status);
             HRESULT::S_OK
         }
     }
@@ -569,22 +566,78 @@ impl IArchiveOpenCallback_Impl for ArchiveOpenCallback_Impl {
 
 #[implement(IArchiveExtractCallback, IProgress)]
 pub struct ArchiveExtractCallback {
-    pub in_archive: IInArchiveOpen,
-    pub progress: ComObject<Progress>,
+    pub kpidpaths: Vec<Option<String>>,
+    pub kpidisdirs: Option<Vec<bool>>,
+
+    pub progress: Mutex<ComObject<Progress>>,
     //TODO test for multithreading / if multiple streams can be opened at once
-    pub current_stream: RefCell<Option<ComObject<FileOutStream>>>,
+    pub current_stream: Mutex<Option<ComObject<FileOutStream>>>,
     pub dest_dir: PathBuf,
     pub empty_file_alias: String,
+}
+
+impl ArchiveExtractCallback {
+    pub fn new(in_archive: &IInArchiveOpen, dest_dir: impl AsRef<Path>) -> HrResult<Self> {
+        let mut kpidpaths: Vec<Option<String>> = Vec::new();
+        let mut kpidisdirs: Option<Vec<bool>> = Some(Vec::new());
+
+        //we cant reference IInArchiveOpen inside our struct as it is not send, 
+        //so query any properties we will need later.
+        //also IInArchiveOpen::Extracts takes a ArchiveExtractCallback and its bad practice to have a circular dep
+
+        let empty_file_alias = String::from("NO_NAME");
+
+        let mut count = 0u32;
+        in_archive.GetNumberOfItems(&mut count).ok()?;
+
+        let mut pv: PROPVARIANT;
+        for i in 0..count {
+            pv = PROPVARIANT::default();
+            unsafe {
+                in_archive.GetProperty(i, Z7PropIDs::kpidPath, &mut pv as *mut _).ok()?;
+            }
+            let dest = if(&pv).is_empty() {
+                None
+            } else {
+                Some(String::try_from(&pv)?)
+            };
+            kpidpaths.push(dest);
+
+            pv = PROPVARIANT::default();
+            unsafe {
+                in_archive.GetProperty(i, Z7PropIDs::kpidIsDir, &mut pv as *mut _).ok()?;
+            }
+            if !(&pv).is_empty() {
+                assert!(!kpidisdirs.is_none(),"kpidIsDir was VT_EMPTY for previous item, expected this for all items");
+                let is_dir = bool::try_from(&pv)?;
+                if let Some(kpidisdirs_vec) = &mut kpidisdirs {
+                    kpidisdirs_vec.push(is_dir);
+                }
+            } else {
+                kpidisdirs = None;
+            }
+
+        }
+
+        Ok(Self {
+            dest_dir: dest_dir.as_ref().to_path_buf(),
+            current_stream: Mutex::new(None),
+            progress: Mutex::new(Progress::default().into_object()),
+            empty_file_alias: String::from("NO_NAME"),
+            kpidisdirs: kpidisdirs,
+            kpidpaths: kpidpaths
+        })
+    }
 }
 
 impl IProgress_Impl for ArchiveExtractCallback_Impl {
     #[instrument(skip(self))]
     unsafe fn SetTotal(&self, total: u64) -> HRESULT {
-        unsafe { self.progress.SetTotal(total) }
+        unsafe { self.progress.lock().unwrap().SetTotal(total) }
     }
 
     unsafe fn SetCompleted(&self, complete_value: *const u64) -> HRESULT {
-        unsafe { self.progress.SetCompleted(complete_value) }
+        unsafe { self.progress.lock().unwrap().SetCompleted(complete_value) }
     }
 }
 
@@ -608,42 +661,18 @@ impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
 
         tracing::trace!("ask mode: {:?}", ask_extract_mode);
         //file should always be closed via setoperationresult; TODO assert tests if needs multithreading.
-        assert!(self.current_stream.borrow().is_none());
+        assert!(self.current_stream.lock().unwrap().is_none());
 
         match ask_extract_mode {
             AskMode::Extract => {
-                //TODO we are going to clean up how we call GetProperty to reduce boilerplate
 
-                let mut pv = PROPVARIANT::default();
-                unsafe {
-                    try_hr!(
-                        self.in_archive
-                            .GetProperty(index, Z7PropIDs::kpidPath, &mut pv as *mut _)
-                            .ok()
-                    );
-                }
-                tracing::debug!("kpidPath type: {}", &pv.vt);
-                let s;
-                let dest = if (&pv).is_empty() {
-                    &self.empty_file_alias
-                } else {
-                    s = try_hr!(String::try_from(&pv));
-                    &s
-                };
+                let dest = self.kpidpaths.get(index as usize).expect("index should exist within archive")
+                    .as_deref().unwrap_or(&self.empty_file_alias);
                 let dest = self.dest_dir.join(dest);
                 trace!("path: {}", &dest.display());
 
-                unsafe {
-                    try_hr!(
-                        self.in_archive
-                            .GetProperty(index, Z7PropIDs::kpidIsDir, &mut pv as *mut _)
-                            .ok()
-                    );
-                }
-                if !(&pv).is_empty() {
-                    let is_dir = try_hr!(bool::try_from(&pv));
-                    trace!("is dir: {}", is_dir);
-
+                if let Some(kpidisdirs) = &self.kpidisdirs {
+                    let is_dir = *kpidisdirs.get(index as usize).expect("index should exist within archive");
                     if is_dir {
                         try_hr!(std::fs::create_dir_all(&dest));
                         //TODO com defines interfaces as nonnullable vtables so we have to cast to void pointer which isnt ideal
@@ -654,14 +683,13 @@ impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
                         let stream = try_hr!(FileOutStream::new(dest).map_err(|_| HRESULT::E_FAIL))
                             .into_object();
                         let iface: ISequentialOutStream = stream.to_interface();
-                        self.current_stream.replace(Some(stream));
+                        *self.current_stream.lock().unwrap() = Some(stream);
                         unsafe {
                             std::ptr::write(out_stream, iface);
                         }
                     }
                 }
 
-                trace!("return ok");
                 return HRESULT::S_OK;
             }
 
@@ -687,11 +715,11 @@ impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
 
                 */
             AskMode::Skip => {
-                self.current_stream.replace(None);
+                *self.current_stream.lock().unwrap() = None;
                 unsafe { out_stream.write(std::mem::transmute(std::ptr::null_mut::<()>())) }
             }
             AskMode::Test => {
-                self.current_stream.replace(None);
+                *self.current_stream.lock().unwrap() = None;
                 unsafe { out_stream.write(std::mem::transmute(std::ptr::null_mut::<()>())) }
             }
             AskMode::ReadExternal => {
@@ -724,7 +752,7 @@ impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
             _ => {}
         }
 
-        self.current_stream.replace(None);
+        *self.current_stream.lock().unwrap() = None;
         HRESULT::S_OK
     }
 }

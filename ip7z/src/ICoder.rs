@@ -1,7 +1,7 @@
 use crate::ffi::{PROPID, Z7IGroups};
 use crate::win_ffi::{HRESULT, PROPVARIANT};
-use std::cell::Cell;
 use std::ffi::c_void;
+use std::sync::Mutex;
 use windows_core::{GUID, IUnknown, InterfaceRef, implement, interface};
 
 use crate::IStream::*;
@@ -285,16 +285,16 @@ pub struct RatioInfo {
 
 #[implement(ICompressProgressInfo)]
 pub struct CompressProgressInfo {
-    pub ratio_info: Cell<RatioInfo>,
+    pub ratio_info: Mutex<RatioInfo>,
 }
 
 impl ICompressProgressInfo_Impl for CompressProgressInfo_Impl {
     unsafe fn SetRatioInfo(&self, in_size: *const u64, out_size: *const u64) -> HRESULT {
         unsafe {
-            self.ratio_info.set(RatioInfo {
+            *self.ratio_info.lock().unwrap() = RatioInfo {
                 in_size: *in_size,
                 out_size: *out_size,
-            });
+            };
         }
         HRESULT::S_OK
     }
