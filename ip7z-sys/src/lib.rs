@@ -113,7 +113,7 @@ macro_rules! lib {
 //createencoder/decoder: see CodecExports.cpp allow creating coder interfaces from index not clsid
 //TODO probabl mark as deprecated
 
-lib!{
+lib! {
     Z7,
     fn CreateDecoder(index: u32, iid: *const GUID, out_object: *mut *mut c_void) -> HRESULT;
     fn CreateEncoder(index: i32, iid: *const GUID, out_object: *mut *mut c_void) -> HRESULT;

@@ -1,3 +1,6 @@
+### reference c++ implementation for interface classes
+see ip7z-sys/7zip/CPP/7zip/UI/Client7z/Client7z.cpp
+
 ### handling panics across FFI boundary
 a panic occuring over the FFI boundary is UB. use std::panic (catch_unwind & AssertUnwindSafe) to convert to HRESULT errors where neccesary?
 or actually the process will just abort? so its fine? or need to specify panic = 'abort'?

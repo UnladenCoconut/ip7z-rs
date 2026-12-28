@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::ffi::{PROPID, Z7IGroups, wchar};
 use crate::propid::Z7PropIDs;
 use crate::win_ffi::{BSTR, FILETIME, HRESULT, HrResult, PROPVARIANT, PropValue, VARTYPE};
+use crate::util::FileAttributes;
 
 use crate::IStream::*;
 use crate::{FFIError, FFIResult, IProgress::*, try_hr};
@@ -490,11 +491,9 @@ impl IArchiveUpdateCallback_Impl for ArchiveUpdateCallback_Impl {
                     let mtime = FileTime::from_last_modification_time(&item_metadata);
                     PropValue::FileTime(mtime.into())
                 }
-                Z7PropIDs::kpidAttrib => {
-                    //TODO implement by hand converting posix->windows attribs or vice versa
-                    PropValue::Empty
-                }
-                Z7PropIDs::kpidPosixAttrib => PropValue::Empty,
+                Z7PropIDs::kpidAttrib => PropValue::U32(FileAttributes::windows_attrib(&item_metadata)),
+                
+                Z7PropIDs::kpidPosixAttrib => PropValue::U32(FileAttributes::posix_mode(&item_metadata)),
 
                 _ => {
                     PropValue::Empty //TODO
@@ -575,6 +574,7 @@ pub struct ArchiveExtractCallback {
     //TODO test for multithreading / if multiple streams can be opened at once
     pub current_stream: RefCell<Option<ComObject<FileOutStream>>>,
     pub dest_dir: PathBuf,
+    pub empty_file_alias: String,
 }
 
 impl IProgress_Impl for ArchiveExtractCallback_Impl {
@@ -589,7 +589,9 @@ impl IProgress_Impl for ArchiveExtractCallback_Impl {
 }
 
 impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
-    #[instrument(skip(self), name = "ArchiveExtractCallback::GetStream")]
+    #[instrument(skip(self), name = "ArchiveExtractCallback::GetStream", ret)]
+
+    //ip7z-sys/7zip/CPP/7zip/UI/Client7z/Client7z.cpp for reference implementation
     unsafe fn GetStream(
         &self,
         index: u32,
@@ -620,8 +622,15 @@ impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
                             .ok()
                     );
                 }
-                let dest = try_hr!(String::try_from(&pv));
-                let dest = self.dest_dir.join(&dest);
+                tracing::debug!("kpidPath type: {}", &pv.vt);
+                let s;
+                let dest = if (&pv).is_empty() {
+                    &self.empty_file_alias
+                } else {
+                    s = try_hr!(String::try_from(&pv));
+                    &s
+                };
+                let dest = self.dest_dir.join(dest);
                 trace!("path: {}", &dest.display());
 
                 unsafe {
@@ -631,22 +640,24 @@ impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
                             .ok()
                     );
                 }
-                let is_dir = try_hr!(bool::try_from(&pv));
-                trace!("is dir: {}", is_dir);
+                if !(&pv).is_empty() {
+                    let is_dir = try_hr!(bool::try_from(&pv));
+                    trace!("is dir: {}", is_dir);
 
-                if is_dir {
-                    try_hr!(std::fs::create_dir_all(&dest));
-                    //TODO com defines interfaces as nonnullable vtables so we have to cast to void pointer which isnt ideal
-                    unsafe {
-                        std::ptr::write(out_stream as *mut *mut (), std::ptr::null_mut());
-                    }
-                } else {
-                    let stream = try_hr!(FileOutStream::new(dest).map_err(|_| HRESULT::E_FAIL))
-                        .into_object();
-                    let iface: ISequentialOutStream = stream.to_interface();
-                    self.current_stream.replace(Some(stream));
-                    unsafe {
-                        std::ptr::write(out_stream, iface);
+                    if is_dir {
+                        try_hr!(std::fs::create_dir_all(&dest));
+                        //TODO com defines interfaces as nonnullable vtables so we have to cast to void pointer which isnt ideal
+                        unsafe {
+                            std::ptr::write(out_stream as *mut *mut (), std::ptr::null_mut());
+                        }
+                    } else {
+                        let stream = try_hr!(FileOutStream::new(dest).map_err(|_| HRESULT::E_FAIL))
+                            .into_object();
+                        let iface: ISequentialOutStream = stream.to_interface();
+                        self.current_stream.replace(Some(stream));
+                        unsafe {
+                            std::ptr::write(out_stream, iface);
+                        }
                     }
                 }
 

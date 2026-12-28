@@ -20,7 +20,6 @@ bitflags = "2.11.0"
 windows-core = { path = "../windows-rs/crates/libs/core" }
 windows-interface = { path = "../windows-rs/crates/libs/interface" }
 windows-implement = { path = "../windows-rs/crates/libs/implement" }
-
 num_enum = "0.7.5"
 strum = "0.28.0"
 strum_macros = "0.28.0"

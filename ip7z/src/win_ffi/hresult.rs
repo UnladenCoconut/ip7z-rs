@@ -100,13 +100,23 @@ impl HRESULT {
 }
 
 impl From<std::io::Error> for HRESULT {
+    #[track_caller]
     fn from(_: std::io::Error) -> Self {
+        let loc = std::panic::Location::caller();
+        tracing::error!("std::io::Error -> HRESULT @ {}:{}", loc.file(), loc.line());
         HRESULT::E_FAIL
     }
 }
 
 impl From<PROPVARIANTConversionError> for HRESULT {
+    #[track_caller]
     fn from(_e: PROPVARIANTConversionError) -> Self {
+        let loc = std::panic::Location::caller();
+        tracing::error!(
+            "PROPVARIANTConversionError -> HRESULT @ {}:{}",
+            loc.file(),
+            loc.line()
+        );
         HRESULT::E_TYPE_MISMATCH
     }
 }

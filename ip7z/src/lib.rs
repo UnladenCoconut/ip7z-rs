@@ -7,10 +7,11 @@ pub mod IFolder;
 pub mod IPassword;
 pub mod IProgress;
 pub mod IStream;
-pub mod ffi;
+pub(crate) mod ffi;
 pub mod propid;
 
-pub mod win_ffi;
+pub(crate) mod win_ffi;
+pub(crate) mod util;
 
 pub mod codecs;
 

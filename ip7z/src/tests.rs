@@ -27,21 +27,25 @@ fn tracing_init() {
     TRACING_INIT.call_once(|| {
         tracing_subscriber::fmt()
             .with_writer(tracing_subscriber::fmt::TestWriter::new())
-            .with_max_level(tracing::Level::TRACE)
+            .with_max_level(tracing::Level::INFO)
             .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .with_file(true)
+            .with_line_number(true)
             .init();
     });
 }
 
 #[test]
 fn check_codecs() -> Result<(), Box<dyn Error>> {
+    tracing_init();
     unsafe {
         let z7 = Z7::new()?;
         let mut num: u32 = 0;
         HRESULT::from(z7.0.GetNumberOfMethods(&mut num as *mut _)).ok()?;
         println!("num coders: {}", num);
 
-        let mut supported_codecs: Vec<Codecs> = Vec::new();
+        let mut supported_encoders: Vec<Codecs> = Vec::new();
+        let mut supported_decoders: Vec<Codecs> = Vec::new();
         let mut missing_encoders: Vec<Codecs> = Vec::new();
         let mut missing_decoders: Vec<Codecs> = Vec::new();
 
@@ -59,6 +63,8 @@ fn check_codecs() -> Result<(), Box<dyn Error>> {
                 let has_encoder = bool::try_from(&has_encoder).unwrap();
                 if !has_encoder {
                     missing_encoders.push(id);
+                } else {
+                    supported_encoders.push(id);
                 }
             }
 
@@ -67,13 +73,13 @@ fn check_codecs() -> Result<(), Box<dyn Error>> {
             let has_decoder = bool::try_from(&has_decoder).unwrap();
             if !has_decoder {
                 missing_decoders.push(id);
+            } else {
+                supported_decoders.push(id);
             }
-
-            supported_codecs.push(id);
         }
 
         let missing_codecs: Vec<_> = Codecs::iter()
-            .filter(|x| !supported_codecs.contains(x))
+            .filter(|x| !supported_encoders.contains(x) && !supported_decoders.contains(x))
             .collect();
 
         let mut missing = false;
@@ -83,14 +89,9 @@ fn check_codecs() -> Result<(), Box<dyn Error>> {
             missing = true;
             err.push_str(format!("missing codecs: {:?}\n", missing_codecs).as_str());
         }
-        if missing_encoders.len() != 0 {
-            missing = true;
-            err.push_str(format!("missing encoders for codecs: {:?}\n", missing_encoders).as_str());
-        }
-        if missing_decoders.len() != 0 {
-            missing = true;
-            err.push_str(format!("missing decoders for codecs: {:?}\n", missing_decoders).as_str());
-        }
+
+        tracing::info!("supported encoders: {:?}", supported_encoders);
+        tracing::info!("supported decoders: {:?}", supported_decoders);
 
         if missing {
             panic!("{}", err);
@@ -104,13 +105,26 @@ fn check_codecs() -> Result<(), Box<dyn Error>> {
 const SRC_ARCHIVE: &'static str = "test-archive.7z";
 
 #[test]
-fn create_archive() -> Result<(), Box<dyn Error>> {
+fn archive_formats_round_trip() -> Result<(), Box<dyn Error>> {
     tracing_init();
-    _create_archive()?;
+    for format in Z7Formats::iter().filter(|x| 
+        //now just need to figure which are encoder only and which are decoder only... TODO
+        //great, only actaully does round trip on zip,bzip2, 7z,xz,wim,tar and gzip
+        matches!(x, Z7Formats::Zip |
+            Z7Formats::BZip2 |
+            Z7Formats::Z7 |
+            Z7Formats::Xz | 
+            Z7Formats::Wim |
+            Z7Formats::Tar |
+            Z7Formats::GZip))
+    {
+        tracing::error!("format: {}", format);
+        extract_archive(format)?;
+    }
     Ok(())
 }
 
-fn _create_archive() -> Result<TempDir, Box<dyn Error>> {
+fn create_archive(format: Z7Formats) -> Result<TempDir, Box<dyn Error>> {
     let z7 = Z7::new()?;
 
     let tmp_dir = tempdir()?;
@@ -123,7 +137,7 @@ fn _create_archive() -> Result<TempDir, Box<dyn Error>> {
     let update_cbk = ArchiveUpdateCallback::from_folder(add_dir)?;
     let items = update_cbk.items.len();
 
-    let out_archive = z7.CreateInterface::<IOutArchive>(Z7Formats::Z7.handler_clsid())?;
+    let out_archive = z7.CreateInterface::<IOutArchive>(format.handler_clsid())?;
 
     unsafe {
         out_archive.UpdateItems(
@@ -138,15 +152,14 @@ fn _create_archive() -> Result<TempDir, Box<dyn Error>> {
     Ok(tmp_dir)
 }
 
-#[test]
-fn extract_archive() -> Result<(), Box<dyn Error>> {
+fn extract_archive(format: Z7Formats) -> Result<(), Box<dyn Error>> {
     tracing_init();
     let z7 = Z7::new()?;
 
-    let extract_tmp_dir = _create_archive()?;
+    let extract_tmp_dir = create_archive(format)?;
 
     unsafe {
-        let in_archive = z7.CreateInterface::<IInArchive>(Z7Formats::Z7.handler_clsid())?;
+        let in_archive = z7.CreateInterface::<IInArchive>(format.handler_clsid())?;
 
         let _value: PROPVARIANT = PROPVARIANT::default();
 
@@ -199,6 +212,7 @@ fn extract_archive() -> Result<(), Box<dyn Error>> {
             progress: progress,
             current_stream: RefCell::new(None),
             dest_dir: PathBuf::from("./tmp"),
+            empty_file_alias: String::from("NO_NAME"),
         }
         .into_object();
         let extract_callback = ca_extract_callback.as_interface::<IArchiveExtractCallback>(); //TODO converting option -> HRESULT

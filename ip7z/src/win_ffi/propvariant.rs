@@ -175,6 +175,10 @@ impl PROPVARIANT {
             data: v,
         }
     }
+
+    pub const fn is_empty(&self) -> bool {
+        matches!(self.vt, VARTYPE::VT_EMPTY)
+    }
 }
 
 impl TryFrom<&PROPVARIANT> for i8 {

@@ -119,14 +119,23 @@ pub enum Z7PropIDs {
 }
 
 //TODO
+//also note that GetProperty->PROPVARIANT VT type may also be VT_EMPTY for that specific archive type,
+//e.g. kpidPath for bzip2
 impl From<Z7PropIDs> for VARTYPE {
     fn from(value: Z7PropIDs) -> Self {
         match value {
             Z7PropIDs::kpidPath => VARTYPE::VT_BSTR,
             Z7PropIDs::kpidName => VARTYPE::VT_BSTR,
             Z7PropIDs::kpidIsDir => VARTYPE::VT_BOOL,
+            Z7PropIDs::kpidAttrib => VARTYPE::VT_UI4,
+            Z7PropIDs::kpidPosixAttrib => VARTYPE::VT_UI4,
+            Z7PropIDs::kpidCTime => VARTYPE::VT_FILETIME,
+            Z7PropIDs::kpidATime => VARTYPE::VT_FILETIME,
+            Z7PropIDs::kpidMTime => VARTYPE::VT_FILETIME,
+            Z7PropIDs::kpidIsAnti => VARTYPE::VT_BOOL,
+            Z7PropIDs::kpidSize => VARTYPE::VT_UI8,
             //TODO fill the rest out
-            _ => VARTYPE::VT_ERROR, //todo RM
+            _ => panic!("not impl"), //todo RM
         }
     }
 }

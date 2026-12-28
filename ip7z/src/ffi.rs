@@ -1,5 +1,6 @@
 use std::{error::Error, ffi::c_void};
 
+use strum_macros::{Display, EnumIter};
 use windows_core::{GUID, IUnknown, Interface, interface};
 
 use tracing::instrument;
@@ -131,6 +132,7 @@ impl Z7IGroups {
 
 //{23170F69-40C1-278A-1000-000110xx0000}
 
+#[derive(EnumIter, Clone, Copy, Debug, Display)]
 #[repr(u8)]
 pub enum Z7Formats {
     Zip = 0x01,
