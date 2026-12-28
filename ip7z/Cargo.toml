@@ -15,21 +15,21 @@ static = ["ip7z-sys/static"]
 
 
 [dependencies]
-bitflags = "2.11.0"
-num_enum = "0.7.5"
+bitflags = "2.13.2"
+num_enum = "0.7.6"
 strum = "0.28.0"
 strum_macros = "0.28.0"
 widestring = "1.2.1"
 ip7z-sys = { path = "../ip7z-sys" }
-thiserror = "2.0.18"
-filetime = "0.2.27"
-tracing = "0.1.44"
+thiserror = "2.0.27"
+filetime = "0.2.30"
+tracing = "0.1.45"
 walkdir = "3.1.1"
 windows-core = "0.101.0"
 windows-interface = "0.101.0"
 windows-implement = "0.101.0"
 
 [dev-dependencies]
-tracing-subscriber = "0.3.23"
+tracing-subscriber = "0.3.24"
 tempfile = "3.27.0"
 walkdir = "3.1.1"
