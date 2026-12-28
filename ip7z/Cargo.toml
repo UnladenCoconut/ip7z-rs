@@ -30,5 +30,6 @@ windows-interface = "0.101.0"
 windows-implement = "0.101.0"
 
 [dev-dependencies]
+tracing-subscriber = "0.3.23"
 tempfile = "3.27.0"
 walkdir = "3.1.1"

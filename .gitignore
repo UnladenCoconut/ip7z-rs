@@ -1,3 +1,3 @@
 target/
-**/.vscode
-**/.zed
+.vscode/
+.cargo_vcs_info.json
