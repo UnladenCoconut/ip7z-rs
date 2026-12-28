@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 use windows_core::{GUID, IUnknown, InterfaceRef, implement, interface};
 
-use crate::IStream::*;
+use crate::stream::*;
 
 //TODO tett usage of NCoderPropID, NMethodPropID
 

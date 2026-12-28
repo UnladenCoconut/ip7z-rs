@@ -1,7 +1,7 @@
 use crate::win_ffi::{FILETIME, HRESULT, PROPVARIANT};
 use crate::{
-    IProgress::{IProgress, IProgress_Impl},
-    IStream::IInStream,
+    progress::{IProgress, IProgress_Impl},
+    stream::IInStream,
     ffi::{PROPID, Z7IGroups, wchar},
     win_ffi::{BSTR, VARTYPE},
 };

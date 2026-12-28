@@ -8,11 +8,11 @@ use walkdir::{DirEntry, WalkDir};
 use windows_core::ComObjectInner;
 
 use crate::{
-    IArchive::{
+    archive::{
         ArchiveExtractCallback, ArchiveOpenCallback, ArchiveUpdateCallback, AskMode,
         IArchiveExtractCallback, IArchiveOpenCallback, IArchiveUpdateCallback, IInArchive,
         IOutArchive, OpenStatus,
-    }, ICoder::MethodPropID, IProgress::Progress, IStream::{FileInStream, FileOutStream, IInStream, ISequentialOutStream}, codecs::Codecs, ffi::{PROPID, Z7, Z7Formats}, util::FileAttributes, win_ffi::{BSTR, HRESULT, PROPVARIANT, VARTYPE},
+    }, coder::MethodPropID, progress::Progress, stream::{FileInStream, FileOutStream, IInStream, ISequentialOutStream}, codecs::Codecs, ffi::{PROPID, Z7, Z7Formats}, util::FileAttributes, win_ffi::{BSTR, HRESULT, PROPVARIANT, VARTYPE},
 };
 
 static TRACING_INIT: std::sync::Once = std::sync::Once::new();

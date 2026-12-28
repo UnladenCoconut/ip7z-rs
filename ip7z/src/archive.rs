@@ -6,8 +6,8 @@ use crate::propid::Z7PropIDs;
 use crate::win_ffi::{BSTR, HRESULT, HrResult, PROPVARIANT, PropValue, VARTYPE};
 use crate::util::FileAttributes::{self, z7_ctime};
 
-use crate::IStream::*;
-use crate::{FFIError, FFIResult, IProgress::*, try_hr};
+use crate::stream::*;
+use crate::{FFIError, FFIResult, progress::*, try_hr};
 use bitflags::bitflags;
 use filetime::FileTime;
 use num_enum::TryFromPrimitive;

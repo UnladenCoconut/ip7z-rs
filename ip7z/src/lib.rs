@@ -1,19 +1,19 @@
 #![doc = include_str!("../../README.md")]
 #![allow(non_snake_case)]
 
-pub mod IArchive;
-pub mod ICoder;
-pub mod IFolder;
-pub mod IPassword;
-pub mod IProgress;
-pub mod IStream;
-pub(crate) mod ffi;
+pub mod archive;
+pub mod coder;
+pub mod codecs;
+pub mod folder;
+pub mod password;
+pub mod progress;
+pub mod stream;
+
 pub mod propid;
 
+pub(crate) mod ffi;
 pub(crate) mod util;
 pub(crate) mod win_ffi;
-
-pub mod codecs;
 
 #[cfg(test)]
 mod tests;
