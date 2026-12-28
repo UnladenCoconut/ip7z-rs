@@ -1,5 +1,5 @@
 use crate::{ffi::Z7IGroups, win_ffi::HRESULT};
-use std::{cell::Cell, sync::Mutex};
+use std::sync::Mutex;
 
 use windows_core::{IUnknown, implement, interface};
 

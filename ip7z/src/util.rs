@@ -6,7 +6,7 @@ pub(crate) mod FileAttributes {
     use std::fs::Metadata;
     #[cfg(unix)]
     use std::io;
-    use std::path::Path;
+    
     #[cfg(unix)]
     use std::time::SystemTime;
 

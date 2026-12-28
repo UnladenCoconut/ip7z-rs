@@ -523,7 +523,7 @@ impl IArchiveUpdateCallback_Impl for ArchiveUpdateCallback_Impl {
         }
     }
 
-    unsafe fn SetOperationResult(&self, op_res: i32) -> HRESULT {
+    unsafe fn SetOperationResult(&self, _op_res: i32) -> HRESULT {
         HRESULT::S_OK
     }
 }
@@ -588,7 +588,7 @@ impl ArchiveExtractCallback {
         //so query any properties we will need later.
         //also IInArchiveOpen::Extracts takes a ArchiveExtractCallback and its bad practice to have a circular dep
 
-        let empty_file_alias = String::from("NO_NAME");
+        let _empty_file_alias = String::from("NO_NAME");
 
         let mut count = 0u32;
         in_archive.GetNumberOfItems(&mut count).ok()?;

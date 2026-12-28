@@ -24,7 +24,6 @@ ip7z-sys = { path = "../ip7z-sys" }
 thiserror = "2.0.18"
 filetime = "0.2.27"
 tracing = "0.1.44"
-tracing-subscriber = "0.3.23"
 walkdir = "3.1.1"
 windows-core = "0.101.0"
 windows-interface = "0.101.0"
