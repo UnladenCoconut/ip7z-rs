@@ -3,8 +3,8 @@ use filetime::FileTime;
 /// [`FILETIME`](https://learn.microsoft.com/en-us/windows/win32/api/minwinbase/ns-minwinbase-filetime)
 /// struct.
 ///
-/// Can be converted to [`SYSTEMTIME`](crate::SYSTEMTIME) with
-/// [`FileTimeToSystemTime`](crate::FileTimeToSystemTime) function.
+/// Can be converted to [`SYSTEMTIME`](super::SYSTEMTIME) with
+/// [`FileTimeToSystemTime`](super::FileTimeToSystemTime) function.
 #[repr(C)]
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FILETIME {

@@ -1,10 +1,10 @@
-use crate::ffi::{PROPID, Z7IGroups};
-use crate::win_ffi::{HRESULT, PROPVARIANT};
+use super::ffi::{PROPID, Z7IGroups};
+use super::win_ffi::{HRESULT, PROPVARIANT};
 use std::ffi::c_void;
 use std::sync::Mutex;
 use windows_core::{GUID, IUnknown, InterfaceRef, implement, interface};
 
-use crate::stream::*;
+use super::stream::*;
 
 //TODO tett usage of NCoderPropID, NMethodPropID
 

@@ -1,5 +1,5 @@
-use crate::win_ffi::BSTR;
-use crate::{ffi::Z7IGroups, win_ffi::HRESULT};
+use super::win_ffi::BSTR;
+use super::{ffi::Z7IGroups, win_ffi::HRESULT};
 
 use windows_core::{IUnknown, interface};
 

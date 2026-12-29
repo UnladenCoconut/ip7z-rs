@@ -1,6 +1,6 @@
 use num_enum::TryFromPrimitive;
 
-use crate::win_ffi::VARTYPE;
+use super::win_ffi::VARTYPE;
 
 #[allow(non_camel_case_types)]
 #[derive(TryFromPrimitive, Debug, Default, Clone, Copy)]

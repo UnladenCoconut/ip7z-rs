@@ -1,17 +1,19 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::ffi::{PROPID, Z7IGroups, wchar};
-use crate::propid::Z7PropIDs;
-#[cfg(unix)]
-use crate::util::FileAttributes::PosixMode;
-#[cfg(windows)]
-use crate::util::FileAttributes::Win32FileAttributes;
-use crate::util::FileAttributes::{self, ItemAttribs, z7_ctime};
-use crate::win_ffi::{BSTR, HRESULT, HrResult, PROPVARIANT, PropValue, VARTYPE};
+use crate::try_hr;
 
-use crate::stream::*;
-use crate::{FFIError, FFIResult, progress::*, try_hr};
+use super::ffi::{PROPID, Z7IGroups, wchar};
+use super::propid::Z7PropIDs;
+#[cfg(unix)]
+use super::util::FileAttributes::PosixMode;
+#[cfg(windows)]
+use super::util::FileAttributes::Win32FileAttributes;
+use super::util::FileAttributes::{self, ItemAttribs, z7_ctime};
+use super::win_ffi::{BSTR, HRESULT, HrResult, PROPVARIANT, PropValue, VARTYPE};
+
+use super::stream::*;
+use super::{FFIError, FFIResult, progress::*};
 use bitflags::bitflags;
 use filetime::FileTime;
 use num_enum::TryFromPrimitive;
@@ -353,7 +355,7 @@ pub struct ArchiveUpdateCallback {
 
 impl ArchiveUpdateCallback {
     //TODO from single file?
-    pub fn from_folder(path: impl AsRef<Path>) -> std::io::Result<Self> {
+    pub fn from_folder(path: impl AsRef<Path>, on_progress: Option<ProgressFn>) -> std::io::Result<Self> {
         let path = path.as_ref();
         if !path.is_dir() {
             return Err(std::io::Error::new(
@@ -372,7 +374,7 @@ impl ArchiveUpdateCallback {
 
         Ok(Self {
             root: path.to_path_buf(),
-            progress: Mutex::new(Progress::new(items.len() as u64).into_object()),
+            progress: Mutex::new(Progress::new(on_progress).into_object()),
             items: items,
         })
     }
@@ -575,7 +577,7 @@ pub struct ArchiveExtractCallback {
     kpidisdirs: Option<Vec<bool>>,
     path_item_attribs: Vec<Option<ItemAttribs>>,
 
-    pub progress: Mutex<ComObject<Progress>>,
+    pub progress: Progress,
     //TODO test for multithreading / if multiple streams can be opened at once
     pub current_stream: Mutex<Option<ComObject<FileOutStream>>>,
     pub dest_dir: PathBuf,
@@ -583,7 +585,7 @@ pub struct ArchiveExtractCallback {
 }
 
 impl ArchiveExtractCallback {
-    pub fn new(in_archive: &IInArchiveOpen, dest_dir: impl AsRef<Path>) -> HrResult<Self> {
+    pub fn new(in_archive: &IInArchiveOpen, dest_dir: impl AsRef<Path>, on_progress: Option<ProgressFn>) -> HrResult<Self> {
         let mut kpidpaths: Vec<Option<String>> = Vec::new();
         let mut kpidisdirs: Option<Vec<bool>> = Some(Vec::new());
         let mut path_item_attribs: Vec<Option<ItemAttribs>> = Vec::new();
@@ -661,7 +663,7 @@ impl ArchiveExtractCallback {
         Ok(Self {
             dest_dir: dest_dir.as_ref().to_path_buf(),
             current_stream: Mutex::new(None),
-            progress: Mutex::new(Progress::default().into_object()),
+            progress: Progress::new(on_progress),
             empty_file_alias: String::from("NO_NAME"),
             kpidisdirs: kpidisdirs,
             kpidpaths: kpidpaths,
@@ -673,11 +675,14 @@ impl ArchiveExtractCallback {
 impl IProgress_Impl for ArchiveExtractCallback_Impl {
     #[instrument(skip(self))]
     unsafe fn SetTotal(&self, total: u64) -> HRESULT {
-        unsafe { self.progress.lock().unwrap().SetTotal(total) }
+        self.progress.set_total(total)
     }
 
     unsafe fn SetCompleted(&self, complete_value: *const u64) -> HRESULT {
-        unsafe { self.progress.lock().unwrap().SetCompleted(complete_value) }
+        match unsafe { complete_value.as_ref() } {
+            Some(&completed) => self.progress.set_completed(completed),
+            None => HRESULT::S_OK,
+        }
     }
 }
 
@@ -784,7 +789,6 @@ impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
             }
         }
 
-        trace!("return ok");
         HRESULT::S_OK
     }
 
@@ -797,7 +801,6 @@ impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
 
     #[instrument(skip(self), name = "ArchiveExtractCallback::SetOperationResult")]
     unsafe fn SetOperationResult(&self, op_res: i32) -> HRESULT {
-        trace!("op res: {}", op_res);
         let op_res = match OperationResult::try_from_primitive(op_res) {
             Err(_) => return HRESULT::E_INVALIDARG,
             Ok(v) => v,

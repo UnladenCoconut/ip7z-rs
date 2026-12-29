@@ -1,0 +1,41 @@
+
+#![allow(non_snake_case)]
+
+pub mod archive;
+pub mod codecs;
+pub mod coder;
+pub mod folder;
+pub mod password;
+pub mod progress;
+pub mod stream;
+
+pub mod propid;
+
+pub(crate) mod ffi;
+pub(crate) mod util;
+pub(crate) mod win_ffi;
+
+#[cfg(test)]
+mod tests;
+
+use thiserror::Error;
+
+use win_ffi::{HRESULT, PROPVARIANTConversionError};
+#[derive(Error, Debug)]
+pub enum FFIError {
+    #[error(transparent)]
+    HResultError(#[from] HRESULT),
+    #[error(transparent)]
+    PropVariantConversionError(#[from] PROPVARIANTConversionError),
+}
+
+impl From<FFIError> for HRESULT {
+    fn from(e: FFIError) -> Self {
+        match e {
+            FFIError::HResultError(hr) => hr,
+            FFIError::PropVariantConversionError(_) => HRESULT::E_FAIL,
+        }
+    }
+}
+
+pub type FFIResult<T> = Result<T, FFIError>;

@@ -6,9 +6,9 @@ use windows_core::{GUID, IUnknown, Interface, interface};
 use tracing::instrument;
 use widestring::WideChar;
 
-use crate::archive::HandlerPropID;
-use crate::coder::MethodPropID;
-use crate::win_ffi::{HRESULT, HrResult, PROPVARIANT};
+use super::archive::HandlerPropID;
+use super::coder::MethodPropID;
+use super::win_ffi::{HRESULT, HrResult, PROPVARIANT};
 
 pub type PROPID = u32;
 

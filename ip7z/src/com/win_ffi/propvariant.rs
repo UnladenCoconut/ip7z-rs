@@ -1,7 +1,9 @@
-use crate::{
+use crate::com::{
     ffi::{PROPID, wchar},
-    win_ffi::{BSTR, FILETIME, HRESULT, PropValue},
 };
+
+use super::{BSTR, FILETIME, HRESULT, PropValue};
+
 use std::{error::Error, mem::ManuallyDrop};
 
 #[allow(non_camel_case_types)]

@@ -1,6 +1,6 @@
 use std::fmt::{self, Debug};
 
-use crate::win_ffi::PROPVARIANTConversionError;
+use super::PROPVARIANTConversionError;
 
 pub type HrResult<T> = Result<T, HRESULT>;
 

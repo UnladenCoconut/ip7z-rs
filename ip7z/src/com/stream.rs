@@ -1,5 +1,5 @@
-use crate::win_ffi::{FILETIME, HRESULT, PROPVARIANT};
-use crate::{
+use super::win_ffi::{FILETIME, HRESULT, PROPVARIANT};
+use super::{
     FFIError,
     ffi::{PROPID, Z7IGroups},
     win_ffi::HrResult,

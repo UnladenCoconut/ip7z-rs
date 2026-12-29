@@ -2,10 +2,9 @@
 
 use widestring::WideStr;
 
-use crate::{
-    ffi::wchar,
-    win_ffi::{HRESULT, HrResult},
-};
+use crate::com::ffi::wchar;
+
+use super::{HRESULT, HrResult};
 use std::alloc::Layout;
 
 #[repr(transparent)]

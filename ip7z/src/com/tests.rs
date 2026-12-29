@@ -10,7 +10,7 @@ use tempfile::{TempDir, tempdir};
 use walkdir::{DirEntry, WalkDir};
 use windows_core::ComObjectInner;
 
-use crate::{
+use super::{
     archive::{
         ArchiveExtractCallback, ArchiveOpenCallback, ArchiveUpdateCallback, AskMode,
         IArchiveExtractCallback, IArchiveOpenCallback, IArchiveUpdateCallback, IInArchive,
@@ -210,7 +210,7 @@ fn create_archive(format: Z7Formats) -> Result<TempDir, Box<dyn Error>> {
 
     let out_stream = FileOutStream::new(tmp_dir.path().join(SRC_ARCHIVE))?.into_object();
     let out_istream = out_stream.as_interface::<ISequentialOutStream>();
-    let update_cbk = ArchiveUpdateCallback::from_folder(ADD_DIR.as_path())?;
+    let update_cbk = ArchiveUpdateCallback::from_folder(ADD_DIR.as_path(), None)?;
     let items = update_cbk.items.len();
 
     let out_archive = z7.CreateInterface::<IOutArchive>(format.handler_clsid())?;
@@ -281,7 +281,7 @@ fn extract_archive(format: Z7Formats) -> Result<(), Box<dyn Error>> {
         let to_extract: Vec<u32> = (0..nitems).collect();
         let progress = Progress::default().into_object();
         let ca_extract_callback =
-            ArchiveExtractCallback::new(&open_archive, extract_tmp_dir.path())?.into_object();
+            ArchiveExtractCallback::new(&open_archive, extract_tmp_dir.path(), None)?.into_object();
         let extract_callback = ca_extract_callback.as_interface::<IArchiveExtractCallback>(); //TODO converting option -> HRESULT
         //we get STG_E_INVALIDFUNCTION...
         open_archive

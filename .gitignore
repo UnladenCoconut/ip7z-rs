@@ -1,3 +1,4 @@
 target/
 .vscode/
 .cargo_vcs_info.json
+tmp/
