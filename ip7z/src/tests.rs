@@ -1,5 +1,8 @@
 use std::{
-    collections::BTreeMap, error::Error, iter::Zip, path::{Path, PathBuf}, sync::{LazyLock, Mutex},
+    collections::BTreeMap,
+    error::Error,
+    path::{Path, PathBuf},
+    sync::{LazyLock, Mutex},
 };
 
 use strum::IntoEnumIterator;
@@ -12,7 +15,14 @@ use crate::{
         ArchiveExtractCallback, ArchiveOpenCallback, ArchiveUpdateCallback, AskMode,
         IArchiveExtractCallback, IArchiveOpenCallback, IArchiveUpdateCallback, IInArchive,
         IOutArchive, OpenStatus,
-    }, coder::MethodPropID, progress::Progress, stream::{FileInStream, FileOutStream, IInStream, ISequentialOutStream}, codecs::Codecs, ffi::{PROPID, Z7, Z7Formats}, util::FileAttributes, win_ffi::{BSTR, HRESULT, PROPVARIANT, VARTYPE},
+    },
+    codecs::Codecs,
+    coder::MethodPropID,
+    ffi::{PROPID, Z7, Z7Formats},
+    progress::Progress,
+    stream::{FileInStream, FileOutStream, IInStream, ISequentialOutStream},
+    util::FileAttributes,
+    win_ffi::{BSTR, HRESULT, PROPVARIANT, VARTYPE},
 };
 
 static TRACING_INIT: std::sync::Once = std::sync::Once::new();
@@ -27,6 +37,9 @@ fn tracing_init() {
             .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
             .with_file(true)
             .with_line_number(true)
+            .with_env_filter(tracing_subscriber::EnvFilter::new(
+                "warn,[extract::open]=trace",
+            ))
             .init();
     });
 }
@@ -73,7 +86,7 @@ fn compare_dirs(a: impl AsRef<Path>, b: impl AsRef<Path>) -> Result<(), Box<dyn 
     }
 
     //walk dirs/files and check binary contents and attributes match
-    for (ai,bi) in std::iter::zip(a_listing, b_listing) {
+    for (ai, bi) in std::iter::zip(a_listing, b_listing) {
         assert!(ai.0 == bi.0);
         let ma = std::fs::symlink_metadata(ai.1.path())?;
         let mb = std::fs::symlink_metadata(bi.1.path())?;
@@ -82,14 +95,16 @@ fn compare_dirs(a: impl AsRef<Path>, b: impl AsRef<Path>) -> Result<(), Box<dyn 
             FileAttributes::posix_mode(&ma),
             FileAttributes::posix_mode(&mb),
             "posix mode differs: {} <=> {}",
-            ai.1.path().display(),bi.1.path().display()
+            ai.1.path().display(),
+            bi.1.path().display()
         );
 
         assert_eq!(
             FileAttributes::windows_attrib(&ma),
             FileAttributes::windows_attrib(&mb),
             "windows attributes differs: {} <=> {}",
-            ai.0.display(),bi.1.path().display()
+            ai.0.display(),
+            bi.1.path().display()
         );
     }
 
@@ -120,7 +135,8 @@ fn check_codecs() -> Result<(), Box<dyn Error>> {
 
             if id.supports_encoder() {
                 let mut has_encoder = PROPVARIANT::default();
-                z7.GetMethodProperty(i, MethodPropID::kEncoderIsAssigned, &mut has_encoder).ok()?;
+                z7.GetMethodProperty(i, MethodPropID::kEncoderIsAssigned, &mut has_encoder)
+                    .ok()?;
                 let has_encoder = bool::try_from(&has_encoder).unwrap();
                 if !has_encoder {
                     missing_encoders.push(id);
@@ -130,7 +146,8 @@ fn check_codecs() -> Result<(), Box<dyn Error>> {
             }
 
             let mut has_decoder = PROPVARIANT::default();
-            z7.GetMethodProperty(i, MethodPropID::kDecoderIsAssigned, &mut has_decoder).ok()?;
+            z7.GetMethodProperty(i, MethodPropID::kDecoderIsAssigned, &mut has_decoder)
+                .ok()?;
             let has_decoder = bool::try_from(&has_decoder).unwrap();
             if !has_decoder {
                 missing_decoders.push(id);
@@ -168,17 +185,15 @@ const SRC_ARCHIVE: &'static str = "test-archive.7z";
 #[test]
 fn archive_formats_round_trip() -> Result<(), Box<dyn Error>> {
     tracing_init();
-    for format in Z7Formats::iter().filter(|x| 
-        matches!(x, Z7Formats::Zip | Z7Formats::Z7 | Z7Formats::Wim))
+    for format in
+        Z7Formats::iter().filter(|x| matches!(x, Z7Formats::Zip | Z7Formats::Z7 | Z7Formats::Wim))
+    //TODO: these formats are for encrypting single file/data stream only
+    //Z7Formats::BZip2 |
+    //Z7Formats::Xz |
+    //Z7Formats::Tar |
+    //Z7Formats::GZip
 
-        //TODO: these formats are for encrypting single file/data stream only 
-        //Z7Formats::BZip2 |
-        //Z7Formats::Xz | 
-        //Z7Formats::Tar |
-        //Z7Formats::GZip
-
-        //TODO: build a list of which formats are encoder/decoder only and provide i/o files for test cases
-
+    //TODO: build a list of which formats are encoder/decoder only and provide i/o files for test cases
     {
         tracing::info!("format: {}", format);
         extract_archive(format)?;
@@ -201,13 +216,15 @@ fn create_archive(format: Z7Formats) -> Result<TempDir, Box<dyn Error>> {
     let out_archive = z7.CreateInterface::<IOutArchive>(format.handler_clsid())?;
 
     unsafe {
-        out_archive.UpdateItems(
-            out_istream,
-            items as u32,
-            update_cbk
-                .into_object()
-                .as_interface::<IArchiveUpdateCallback>(),
-        ).ok()?;
+        out_archive
+            .UpdateItems(
+                out_istream,
+                items as u32,
+                update_cbk
+                    .into_object()
+                    .as_interface::<IArchiveUpdateCallback>(),
+            )
+            .ok()?;
     }
 
     Ok(tmp_dir)
@@ -263,10 +280,12 @@ fn extract_archive(format: Z7Formats) -> Result<(), Box<dyn Error>> {
         //extract all
         let to_extract: Vec<u32> = (0..nitems).collect();
         let progress = Progress::default().into_object();
-        let ca_extract_callback = ArchiveExtractCallback::new(&open_archive,extract_tmp_dir.path())?.into_object();
+        let ca_extract_callback =
+            ArchiveExtractCallback::new(&open_archive, extract_tmp_dir.path())?.into_object();
         let extract_callback = ca_extract_callback.as_interface::<IArchiveExtractCallback>(); //TODO converting option -> HRESULT
         //we get STG_E_INVALIDFUNCTION...
-        open_archive.Extract(
+        open_archive
+            .Extract(
                 to_extract.as_ptr(),
                 to_extract.len() as u32,
                 AskMode::Extract,

@@ -158,7 +158,12 @@ impl ISequentialInStream_Impl for FileInStream_Impl {
 impl IInStream_Impl for FileInStream_Impl {
     #[instrument(skip(self), name = "FileInStream::Seek")]
     unsafe fn Seek(&self, offset: i64, seek_origin: u32, new_position: *mut u64) -> HRESULT {
-        Seek(&mut *self.file.lock().unwrap(), offset, seek_origin, new_position)
+        Seek(
+            &mut *self.file.lock().unwrap(),
+            offset,
+            seek_origin,
+            new_position,
+        )
     }
 }
 
@@ -180,7 +185,12 @@ pub struct FileOutStream {
 impl IOutStream_Impl for FileOutStream_Impl {
     #[instrument(skip(self), name = "FileOutStream::Seek")]
     unsafe fn Seek(&self, offset: i64, seek_origin: u32, new_position: *mut u64) -> HRESULT {
-        Seek(&mut *self.file.lock().unwrap(), offset, seek_origin, new_position)
+        Seek(
+            &mut *self.file.lock().unwrap(),
+            offset,
+            seek_origin,
+            new_position,
+        )
     }
 
     #[instrument(skip(self), name = "FileOutStream::SetSize")]
@@ -213,9 +223,6 @@ impl ISequentialOutStream_Impl for FileOutStream_Impl {
 impl FileOutStream {
     #[instrument(skip(path), fields(path = %path.as_ref().display()),name="FileOutStream::new")]
     pub fn new(path: impl AsRef<std::path::Path>) -> std::io::Result<Self> {
-        if let Some(parent) = path.as_ref().parent() {
-            std::fs::create_dir_all(parent)?;
-        }
         let file = OpenOptions::new()
             .write(true)
             .create(true)

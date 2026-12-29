@@ -281,7 +281,12 @@ fn patch_z7(z7_dir: impl AsRef<std::path::Path>) {
         let message = mail_parser::MessageParser::new()
             .parse(&mbox_patch)
             .unwrap();
-        let from = message.from().unwrap().clone().mailboxes().collect::<Vec<_>>();
+        let from = message
+            .from()
+            .unwrap()
+            .clone()
+            .mailboxes()
+            .collect::<Vec<_>>();
         assert!(from.len() == 1);
         let addr = from.get(0).unwrap();
         let date = message.date().unwrap();

@@ -3,8 +3,12 @@ use std::sync::Mutex;
 
 use crate::ffi::{PROPID, Z7IGroups, wchar};
 use crate::propid::Z7PropIDs;
+#[cfg(unix)]
+use crate::util::FileAttributes::PosixMode;
+#[cfg(windows)]
+use crate::util::FileAttributes::Win32FileAttributes;
+use crate::util::FileAttributes::{self, ItemAttribs, z7_ctime};
 use crate::win_ffi::{BSTR, HRESULT, HrResult, PROPVARIANT, PropValue, VARTYPE};
-use crate::util::FileAttributes::{self, z7_ctime};
 
 use crate::stream::*;
 use crate::{FFIError, FFIResult, progress::*, try_hr};
@@ -14,9 +18,7 @@ use num_enum::TryFromPrimitive;
 
 use tracing::{error, instrument, trace};
 use walkdir::WalkDir;
-use windows_core::{
-    ComObject, ComObjectInner, IUnknown, InterfaceRef, implement, interface,
-};
+use windows_core::{ComObject, ComObjectInner, IUnknown, InterfaceRef, implement, interface};
 
 #[interface(Z7IGroups::IArchive.iface_iid(0x10))]
 pub unsafe trait IArchiveOpenCallback: IUnknown {
@@ -490,11 +492,11 @@ impl IArchiveUpdateCallback_Impl for ArchiveUpdateCallback_Impl {
                     PropValue::FileTime(mtime.into())
                 }
                 Z7PropIDs::kpidAttrib => {
-                    PropValue::U32(FileAttributes::windows_attrib(&item_metadata))
+                    PropValue::U32(FileAttributes::windows_attrib(&item_metadata).into())
                 }
 
                 Z7PropIDs::kpidPosixAttrib => {
-                    PropValue::U32(FileAttributes::posix_mode(&item_metadata))
+                    PropValue::U32(FileAttributes::posix_mode(&item_metadata).into())
                 }
 
                 _ => {
@@ -569,8 +571,9 @@ impl IArchiveOpenCallback_Impl for ArchiveOpenCallback_Impl {
 
 #[implement(IArchiveExtractCallback, IProgress)]
 pub struct ArchiveExtractCallback {
-    pub kpidpaths: Vec<Option<String>>,
-    pub kpidisdirs: Option<Vec<bool>>,
+    kpidpaths: Vec<Option<String>>,
+    kpidisdirs: Option<Vec<bool>>,
+    path_item_attribs: Vec<Option<ItemAttribs>>,
 
     pub progress: Mutex<ComObject<Progress>>,
     //TODO test for multithreading / if multiple streams can be opened at once
@@ -583,8 +586,9 @@ impl ArchiveExtractCallback {
     pub fn new(in_archive: &IInArchiveOpen, dest_dir: impl AsRef<Path>) -> HrResult<Self> {
         let mut kpidpaths: Vec<Option<String>> = Vec::new();
         let mut kpidisdirs: Option<Vec<bool>> = Some(Vec::new());
+        let mut path_item_attribs: Vec<Option<ItemAttribs>> = Vec::new();
 
-        //we cant reference IInArchiveOpen inside our struct as it is not send, 
+        //we cant reference IInArchiveOpen inside our struct as it is not send,
         //so query any properties we will need later.
         //also IInArchiveOpen::Extracts takes a ArchiveExtractCallback and its bad practice to have a circular dep
 
@@ -596,10 +600,10 @@ impl ArchiveExtractCallback {
         let mut pv: PROPVARIANT;
         for i in 0..count {
             pv = PROPVARIANT::default();
-            unsafe {
-                in_archive.GetProperty(i, Z7PropIDs::kpidPath, &mut pv as *mut _).ok()?;
-            }
-            let dest = if(&pv).is_empty() {
+            in_archive
+                .GetProperty(i, Z7PropIDs::kpidPath, &mut pv as *mut _)
+                .ok()?;
+            let dest = if (&pv).is_empty() {
                 None
             } else {
                 Some(String::try_from(&pv)?)
@@ -607,25 +611,52 @@ impl ArchiveExtractCallback {
             kpidpaths.push(dest);
 
             pv = PROPVARIANT::default();
-            unsafe {
-                in_archive.GetProperty(i, Z7PropIDs::kpidIsDir, &mut pv as *mut _).ok()?;
-            }
+            in_archive
+                .GetProperty(i, Z7PropIDs::kpidIsDir, &mut pv as *mut _)
+                .ok()?;
             if !(&pv).is_empty() {
-                assert!(!kpidisdirs.is_none(),"kpidIsDir was VT_EMPTY for previous item, expected this for all items");
+                assert!(
+                    !kpidisdirs.is_none(),
+                    "kpidIsDir was VT_EMPTY for previous item, expected this for all items"
+                );
                 let is_dir = bool::try_from(&pv)?;
                 if let Some(kpidisdirs_vec) = &mut kpidisdirs {
                     kpidisdirs_vec.push(is_dir);
                 }
+
+                //see ip7z-sys/7zip/CPP/7zip/Archive/Tar/TarHandler.cpp:561
+                //prefer kpidAttrib over kpidPosixAttrib
+                //retrive attribs to set for folders/files later
+                {
+                    pv = PROPVARIANT::default();
+                    unsafe {
+                        in_archive
+                            .GetProperty(i, Z7PropIDs::kpidAttrib, &mut pv as *mut _)
+                            .ok()?;
+                    }
+
+                    if pv.is_empty() {
+                        unsafe {
+                            in_archive
+                                .GetProperty(i, Z7PropIDs::kpidPosixAttrib, &mut pv as *mut _)
+                                .ok()?;
+                        }
+                        if pv.is_empty() {
+                            path_item_attribs.push(None);
+                        } else {
+                            path_item_attribs
+                                .push(Some(ItemAttribs::Posix(u32::try_from(&pv)?.into())));
+                        }
+                    } else {
+                        path_item_attribs
+                            .push(Some(ItemAttribs::Windows(u32::try_from(&pv)?.into())));
+                    }
+                }
             } else {
                 kpidisdirs = None;
+                path_item_attribs.push(None);
             }
-
         }
-
-        //see ip7z-sys/7zip/CPP/7zip/Archive/Tar/TarHandler.cpp:561
-        //prefer kpidAttrib over kpidPosixAttrib
-        //we need to manually set attribs for intermediate folders created
-        //TODO
 
         Ok(Self {
             dest_dir: dest_dir.as_ref().to_path_buf(),
@@ -633,7 +664,8 @@ impl ArchiveExtractCallback {
             progress: Mutex::new(Progress::default().into_object()),
             empty_file_alias: String::from("NO_NAME"),
             kpidisdirs: kpidisdirs,
-            kpidpaths: kpidpaths
+            kpidpaths: kpidpaths,
+            path_item_attribs: path_item_attribs,
         })
     }
 }
@@ -659,6 +691,8 @@ impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
         out_stream: *mut ISequentialOutStream,
         ask_extract_mode: i32,
     ) -> HRESULT {
+        let index = index as usize;
+
         let ask_extract_mode: AskMode = match AskMode::try_from_primitive(ask_extract_mode) {
             Err(_) => {
                 error!("AskMode::try_from_primitive failed");
@@ -673,14 +707,18 @@ impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
 
         match ask_extract_mode {
             AskMode::Extract => {
-
-                let dest = self.kpidpaths.get(index as usize).expect("index should exist within archive")
-                    .as_deref().unwrap_or(&self.empty_file_alias);
+                let dest = self
+                    .kpidpaths
+                    .get(index)
+                    .expect("index should exist within archive")
+                    .as_deref()
+                    .unwrap_or(&self.empty_file_alias);
                 let dest = self.dest_dir.join(dest);
-                trace!("path: {}", &dest.display());
 
                 if let Some(kpidisdirs) = &self.kpidisdirs {
-                    let is_dir = *kpidisdirs.get(index as usize).expect("index should exist within archive");
+                    let is_dir = *kpidisdirs
+                        .get(index)
+                        .expect("index should exist within archive");
                     if is_dir {
                         try_hr!(std::fs::create_dir_all(&dest));
                         //TODO com defines interfaces as nonnullable vtables so we have to cast to void pointer which isnt ideal
@@ -688,13 +726,23 @@ impl IArchiveExtractCallback_Impl for ArchiveExtractCallback_Impl {
                             std::ptr::write(out_stream as *mut *mut (), std::ptr::null_mut());
                         }
                     } else {
-                        let stream = try_hr!(FileOutStream::new(dest).map_err(|_| HRESULT::E_FAIL))
-                            .into_object();
+                        let stream =
+                            try_hr!(FileOutStream::new(&dest).map_err(|_| HRESULT::E_FAIL))
+                                .into_object();
                         let iface: ISequentialOutStream = stream.to_interface();
                         *self.current_stream.lock().unwrap() = Some(stream);
                         unsafe {
                             std::ptr::write(out_stream, iface);
                         }
+                    }
+
+                    //set attributes for created files & folders
+                    if let Some(attribs) = self
+                        .path_item_attribs
+                        .get(index)
+                        .expect("index should exist within archive")
+                    {
+                        try_hr!(attribs.set_for_path(&dest));
                     }
                 }
 

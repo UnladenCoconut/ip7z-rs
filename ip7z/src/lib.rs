@@ -2,8 +2,8 @@
 #![allow(non_snake_case)]
 
 pub mod archive;
-pub mod coder;
 pub mod codecs;
+pub mod coder;
 pub mod folder;
 pub mod password;
 pub mod progress;

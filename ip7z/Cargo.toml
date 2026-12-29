@@ -30,7 +30,7 @@ windows-interface = "0.101.0"
 windows-implement = "0.101.0"
 
 [dev-dependencies]
-tracing-subscriber = "0.3.24"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 tempfile = "3.27.0"
 walkdir = "3.1.1"
 

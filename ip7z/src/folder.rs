@@ -1,8 +1,8 @@
 use crate::win_ffi::{FILETIME, HRESULT, PROPVARIANT};
 use crate::{
+    ffi::{PROPID, Z7IGroups, wchar},
     progress::{IProgress, IProgress_Impl},
     stream::IInStream,
-    ffi::{PROPID, Z7IGroups, wchar},
     win_ffi::{BSTR, VARTYPE},
 };
 use std::ffi::c_int;
