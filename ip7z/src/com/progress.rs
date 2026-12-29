@@ -39,10 +39,15 @@ impl Progress {
         self.report(*s)
     }
 
-    pub fn set_completed(&self, completed: u64) -> HRESULT {
-        let mut s = self.status.lock().unwrap();
-        s.completed = completed;
-        self.report(*s)
+    pub fn set_completed(&self, completed: *const u64) -> HRESULT {
+        match unsafe { completed.as_ref() } {
+            Some(&completed) => {
+                let mut s = self.status.lock().unwrap();
+                s.completed = completed;
+                self.report(*s)
+            },
+            None => HRESULT::S_OK,
+        }
     }
 
     fn report(&self, status: ProgressStatus) -> HRESULT {
@@ -60,10 +65,7 @@ impl IProgress_Impl for Progress_Impl {
         self.set_total(total)
     }
 
-    unsafe fn SetCompleted(&self, complete_value: *const u64) -> HRESULT {
-        match unsafe { complete_value.as_ref() } {
-            Some(&completed) => self.set_completed(completed),
-            None => HRESULT::S_OK,
-        }
+    unsafe fn SetCompleted(&self, completed: *const u64) -> HRESULT {
+        self.set_completed(completed)
     }
 }

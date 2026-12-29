@@ -350,7 +350,7 @@ pub struct ArchiveUpdateCallback {
     pub root: PathBuf,
     //relative file paths to add to archive
     pub items: Vec<PathBuf>,
-    pub progress: Mutex<ComObject<Progress>>,
+    pub progress: Progress,
 }
 
 impl ArchiveUpdateCallback {
@@ -374,19 +374,36 @@ impl ArchiveUpdateCallback {
 
         Ok(Self {
             root: path.to_path_buf(),
-            progress: Mutex::new(Progress::new(on_progress).into_object()),
+            progress: Progress::new(on_progress),
             items: items,
         })
     }
+
+    pub fn from_file(
+        path: impl AsRef<Path>,
+        on_progress: Option<ProgressFn>,
+    ) -> std::io::Result<Self> {
+        let path = path.as_ref();
+        let name = path.file_name().filter(|_| path.is_file()).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "provided path is not a file")
+        })?;
+
+        Ok(Self {
+            root: path.parent().unwrap_or(Path::new("")).to_path_buf(),
+            items: vec![name.into()],
+            progress: Progress::new(on_progress),
+        })
+    }
+
 }
 
 impl IProgress_Impl for ArchiveUpdateCallback_Impl {
     unsafe fn SetCompleted(&self, complete_value: *const u64) -> HRESULT {
-        unsafe { self.progress.lock().unwrap().SetCompleted(complete_value) }
+        unsafe { self.progress.set_completed(complete_value) }
     }
 
     unsafe fn SetTotal(&self, total: u64) -> HRESULT {
-        unsafe { self.progress.lock().unwrap().SetTotal(total) }
+        unsafe { self.progress.set_total(total) }
     }
 }
 
@@ -680,7 +697,7 @@ impl IProgress_Impl for ArchiveExtractCallback_Impl {
 
     unsafe fn SetCompleted(&self, complete_value: *const u64) -> HRESULT {
         match unsafe { complete_value.as_ref() } {
-            Some(&completed) => self.progress.set_completed(completed),
+            Some(&completed) => self.progress.set_completed(&completed),
             None => HRESULT::S_OK,
         }
     }
