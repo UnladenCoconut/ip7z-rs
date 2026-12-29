@@ -1,4 +1,4 @@
-#![doc = include_str!("../../README.md")]
+//! Rust bindings for 7-Zip.
 
 mod com;
 

@@ -1,11 +1,12 @@
 [package]
 name = "ip7z-sys"
-version = "0.1.0"
+version = "0.1.0+26.06"
 edition = "2024"
 license = "MIT"
 links = "7z"
 
 [features]
+default = ["static"]
 dynamic = ["dep:libloading", "dep:winreg"]
 static = ["dep:uasm", "dep:cc", "dep:git2", "dep:mail-parser", "dep:path-slash"]
 

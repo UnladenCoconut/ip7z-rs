@@ -3,6 +3,9 @@ name = "ip7z"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+readme = "../README.md"
+description = "Rust bindings for 7-Zip"
+repository = "https://github.com/UnladenCoconut/ip7z-rs"
 
 [lib]
 name = "ip7z"
@@ -20,7 +23,7 @@ num_enum = "0.7.6"
 strum = "0.28.0"
 strum_macros = "0.28.0"
 widestring = "1.2.1"
-ip7z-sys = { path = "../ip7z-sys" }
+ip7z-sys = { version = "0.1.0", path = "../ip7z-sys", default-features = false }
 thiserror = "2.0.27"
 filetime = "0.2.30"
 tracing = "0.1.45"

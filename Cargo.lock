@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "ip7z-sys"
-version = "0.1.0"
+version = "0.1.0+26.06"
 dependencies = [
  "cc",
  "git2",

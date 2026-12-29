@@ -42,6 +42,7 @@ fn main() {
 #[cfg(feature = "static")]
 const Z7_BUNDLE: &str = "CPP/7zip/Bundles/Format7zF";
 
+#[cfg(feature = "static")]
 fn copy_folder(src: impl AsRef<std::path::Path>, dest: impl AsRef<std::path::Path>) {
     let _ = std::fs::remove_dir_all(&dest);
     std::fs::create_dir_all(&dest).unwrap();
@@ -55,6 +56,7 @@ fn copy_folder(src: impl AsRef<std::path::Path>, dest: impl AsRef<std::path::Pat
     }
 }
 
+#[cfg(feature = "static")]
 fn link_win_libs() {
     println!("cargo:rustc-link-lib=dylib=user32");
     println!("cargo:rustc-link-lib=dylib=advapi32");
@@ -234,11 +236,15 @@ fn build_7z_msvc(z7_dir: impl AsRef<std::path::Path>, out_dir: impl AsRef<std::p
     link_win_libs();
 }
 
+#[cfg(feature = "static")]
 fn patch_z7(z7_dir: impl AsRef<std::path::Path>) {
     let patch_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("patches");
 
-    //remove submodule .git file
-    std::fs::remove_file(&z7_dir.as_ref().join(".git")).unwrap();
+    //remove submodule .git file (not present when doing cargo package)
+    match std::fs::remove_file(z7_dir.as_ref().join(".git")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => panic!("failed to remove .git: {e}"),
+        _ => {}
+    }
     let repo = git2::Repository::init(&z7_dir).unwrap();
 
     let mut config = repo.config().unwrap();
