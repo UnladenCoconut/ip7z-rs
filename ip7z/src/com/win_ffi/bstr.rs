@@ -5,7 +5,8 @@ use widestring::WideStr;
 use crate::com::ffi::wchar;
 
 use super::{HRESULT, HrResult};
-use std::alloc::Layout;
+#[cfg(not(windows))]
+use std::ffi::c_void;
 
 #[repr(transparent)]
 pub struct BSTR(*mut wchar);
@@ -68,18 +69,6 @@ impl BSTR {
         unsafe { self.0.byte_offset(-(size_of::<u32>() as isize)) }
     }
     //will not impl real_ptr_mut as always need to realloc the pointer to change the size
-
-    /// bytes: number of bytes in the data string not including the null terminator (i.e. length from SysLenString())
-    #[cfg(not(windows))]
-    fn layout(bytes: u32) -> HrResult<Layout> {
-        match Layout::from_size_align(
-            bytes as usize + size_of::<wchar>() + size_of::<u32>(),
-            size_of::<wchar>(),
-        ) {
-            Ok(l) => Ok(l),
-            Err(_) => Err(HRESULT::E_OUTOFMEMORY),
-        }
-    }
 
     pub fn from_str(s: &str) -> HrResult<Self> {
         let wchars: Vec<wchar> = s.chars().map(|c| c as wchar).collect();
@@ -159,13 +148,26 @@ impl BSTR {
 
     #[cfg(not(windows))]
     fn alloc(wchars: u32) -> HrResult<*mut wchar> {
+        //size not including null terminator
+        let bytes = wchars
+            .checked_mul(size_of::<wchar>() as u32)
+            .ok_or(HRESULT::E_OUTOFMEMORY)?;
         unsafe {
-            let bytes: u32 = wchars * (size_of::<wchar>() as u32);
-            let ptr = std::alloc::alloc(Self::layout(bytes)?);
-            *(ptr as *mut u32) = bytes;
-            Ok(ptr.byte_offset(size_of::<u32>() as isize) as *mut wchar)
+            let ptr = malloc(size_of::<u32>() + bytes as usize + size_of::<wchar>()) as *mut u32;
+            if ptr.is_null() {
+                return Err(HRESULT::E_OUTOFMEMORY);
+            }
+            *ptr = bytes;
+            Ok(ptr.add(1) as *mut wchar)
         }
     }
+}
+
+//match 7zip's allocator for BSTR if we pass strings that it frees
+#[cfg(not(windows))]
+unsafe extern "C" {
+    fn malloc(size: usize) -> *mut c_void;
+    fn free(ptr: *mut c_void);
 }
 
 #[cfg(not(windows))]
@@ -187,8 +189,7 @@ unsafe fn SysAllocStringLen(psz: *const wchar, len: u32) -> *mut wchar {
 #[cfg(not(windows))]
 unsafe fn SysFreeString(psz: *mut wchar) {
     unsafe {
-        let real_ptr = psz.byte_offset(-(size_of::<u32>() as isize));
-        std::alloc::dealloc(real_ptr as *mut u8, BSTR::layout(*real_ptr as u32).unwrap());
+        free(psz.byte_offset(-(size_of::<u32>() as isize)) as *mut c_void);
     }
 }
 
