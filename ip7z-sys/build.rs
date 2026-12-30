@@ -125,13 +125,15 @@ fn build_7z_unix(z7_dir: impl AsRef<std::path::Path>, out_dir: impl AsRef<std::p
     println!("cargo:warning=is mingw?{:?}", mingw_arg);
     println!("cargo:warning=uasm path: {}", &*uasm_path);
 
+    let jobs = std::env::var("NUM_JOBS").unwrap(); //set by cargo, follows cargo's own -j
+
     let mut cmd = std::process::Command::new("make");
     cmd.current_dir(&*bundle_dir)
         //TODO why does this arg go missing if we put it at the end
         .arg("-f")
         .arg("makefile.gcc")
         .arg("--output-sync=target")
-        .arg("-j")
+        .arg(format!("-j{jobs}"))
         .env("CC", &*cc_path)
         .env("CXX", &*cxx_path)
         .env("AR", &*ar_path)
